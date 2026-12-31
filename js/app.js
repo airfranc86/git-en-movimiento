@@ -4,11 +4,12 @@
  */
 (function () {
 'use strict';
-const {build,reachable,clone,SC,ROUTE,LEVEL,LV_NAME,RUTA}=window.GitSim;
+const {build,reachable,describe,SC,ROUTE,LEVEL,LV_NAME,RUTA}=window.GitSim;
 
 /** Todo lo ajustable está acá. */
 const CONFIG={
   graph:{DX:92,DY:120,TOP:100,LEFT:100}, // separación entre commits, entre carriles y márgenes del SVG
+  followPad:60,                             // aire alrededor de lo que se sigue al desplazar el grafo
   autoplayMs:2800,                          // tiempo entre pasos en modo reproducir
   storagePrefix:'gitsim:',                  // prefijo de claves en localStorage
 };
@@ -29,8 +30,13 @@ const {DX,DY,TOP,LEFT}=CONFIG.graph;
 const pos=c=>({x:LEFT+(c.seq-1)*DX,y:TOP+c.lane*DY});
 const RISK={bajo:'Riesgo bajo',medio:'Riesgo medio',alto:'Riesgo alto'};
 
-const ST={sc:null,snaps:[],i:0,timer:null,L:null,M:null};
-const svg=$('#graph');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const smooth=()=>reduced.matches?'auto':'smooth';
+/** Mensaje breve para lectores de pantalla. */
+const announce=t=>{$('#announce').textContent=t;};
+
+const ST={sc:null,snaps:[],i:0,timer:null,L:null,M:null,lost:[]};
+const svg=$('#graph'),wrap=$('#graphWrap');
 
 function initSvg(){
   svg.innerHTML='';
@@ -38,9 +44,35 @@ function initSvg(){
   ST.snaps.forEach(s=>Object.values(s.commits).forEach(c=>{maxSeq=Math.max(maxSeq,c.seq);maxLane=Math.max(maxLane,c.lane);}));
   const W=LEFT+(maxSeq-1)*DX+90, H=TOP+maxLane*DY+62;
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);
-  const L={lanes:el('g',{},svg),edges:el('g',{},svg),nodes:el('g',{},svg),refs:el('g',{},svg)};
-  ST.sc.lanes.forEach((name,i)=>{const y=TOP+i*DY;el('line',{class:'lane-line',x1:LEFT-20,x2:W-10,y1:y,y2:y},L.lanes);const t=el('text',{class:'lane-lbl',x:12,y:y+4},L.lanes);t.textContent=name;});
-  ST.L=L;ST.M={nodes:new Map(),edges:new Map(),refs:new Map()};ST.fresh=true;
+  const L={lanes:el('g',{},svg),edges:el('g',{},svg),nodes:el('g',{},svg),refs:el('g',{},svg),tags:el('g',{},svg)};
+  ST.sc.lanes.forEach((name,i)=>{const y=TOP+i*DY;el('line',{class:'lane-line',x1:LEFT-20,x2:W-10,y1:y,y2:y},L.lanes);
+    const g=el('g',{class:'lane-tag'},L.tags);el('rect',{x:6,y:y-9,width:name.length*6+12,height:18,rx:4},g);const t=el('text',{class:'lane-lbl',x:12,y:y+4},g);t.textContent=name;});
+  ST.L=L;ST.M={nodes:new Map(),edges:new Map(),refs:new Map()};ST.fresh=true;pinLaneTags();
+}
+/** Los nombres de carril quedan fijos a la izquierda aunque el grafo se desplace. */
+function pinLaneTags(){ST.L.tags.setAttribute('transform',`translate(${wrap.scrollLeft},0)`);}
+/**
+ * Si el grafo no entra en pantalla, lo desplaza hasta lo que importa en este
+ * paso: HEAD, los commits recién creados y los que acaban de quedar huérfanos.
+ * Si no entran todos, suelta primero los huérfanos y después HEAD.
+ */
+function follow(animate){
+  const w=wrap.clientWidth,total=+svg.getAttribute('width'),s=ST.snaps[ST.i],pad=CONFIG.followPad;
+  if(total<=w)return;
+  const head=s.branches[s.head],fresh=s.hl.filter(id=>s.commits[id]);
+  const range=ids=>{const xs=ids.map(id=>pos(s.commits[id]).x);return [Math.min(...xs)-pad,Math.max(...xs)+pad];};
+  const options=[[head,...fresh,...ST.lost],[head,...fresh,...ST.lost.slice(-1)],[head,...fresh],[fresh[fresh.length-1]||head]].map(range);
+  const [lo,hi]=options.find(([a,b])=>b-a<=w)||options[options.length-1];
+  const left=Math.max(0,Math.min(total-w,(lo+hi-w)/2));
+  wrap.scrollTo({left,behavior:animate?smooth():'auto'});
+}
+/** Un área con scroll tiene que poder enfocarse para recorrerla con teclado. */
+function focusIfScrolls(e){if(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1)e.tabIndex=0;else e.removeAttribute('tabindex');}
+/** Alternativa en texto del grafo. */
+function renderDescription(){
+  const d=describe(ST.snaps[ST.i]);
+  svg.setAttribute('aria-label',`Grafo de commits. ${d.refs}`);
+  $('#graphDetail').innerHTML=d.commits.map(c=>`<li>${esc(c)}</li>`).join('');
 }
 
 function edgePath(p,c,pi){
@@ -52,7 +84,7 @@ function edgePath(p,c,pi){
 
 function renderGraph(){
   const s=ST.snaps[ST.i],{L,M}=ST;
-  const reach=reachable(s),prev=ST.i>0?reachable(ST.snaps[ST.i-1]):null,anim=ST.i>0&&!ST.fresh;ST.fresh=false;
+  const reach=reachable(s),prev=ST.i>0?reachable(ST.snaps[ST.i-1]):null,anim=ST.i>0&&!ST.fresh;ST.fresh=false;ST.lost=[];
   // nodos
   for(const [id,g] of M.nodes)if(!s.commits[id]){g.remove();M.nodes.delete(id);}
   const wantE=new Set();
@@ -73,7 +105,7 @@ function renderGraph(){
       const cl=el('text',{class:'cloud','text-anchor':'middle',x:17,y:-12},g);cl.textContent='☁';
       const ti=el('title',{},g);ti.textContent=`${c.id}: ${c.msg} (autor: ${c.author})`;
       M.nodes.set(c.id,g);}
-    const lost=prev&&prev.has(c.id)&&!reach.has(c.id);
+    const lost=prev&&prev.has(c.id)&&!reach.has(c.id);if(lost)ST.lost.push(c.id);
     g.setAttribute('class',['node','lane'+c.lane,'k-'+c.kind,reach.has(c.id)?'':'orphan',c.remoteOnly?'remote':'',s.hl.includes(c.id)?'hl':'',lost?'lost':'',isNew&&anim?'enter':''].filter(Boolean).join(' '));
   });
   for(const [k,e] of M.edges)if(!wantE.has(k)){e.remove();M.edges.delete(k);}
@@ -97,6 +129,7 @@ function renderGraph(){
     g.style.transform=`translate(${tx}px,${ty}px)`;
   });
   for(const [k,g] of M.refs)if(!want.has(k)){g.remove();M.refs.delete(k);}
+  focusIfScrolls(wrap);follow(anim);
 }
 
 function prompt(st){
@@ -104,7 +137,7 @@ function prompt(st){
   if(st.who==='gh')return '<span class="pr gh">github.com ▸</span>';
   return '<span class="pr">$</span>';
 }
-function outCls(o){return /rejected|error:/.test(o)?' rej':/forced update/.test(o)?' frc':'';}
+function outCls(o){return /rejected|error:|fatal:/.test(o)?' rej':/forced update/.test(o)?' frc':'';}
 function renderTerm(){
   const {sc,snaps,i}=ST;let h='';
   sc.steps.forEach((st,k)=>{
@@ -115,7 +148,7 @@ function renderTerm(){
     if(o&&k<=i)h+=`<pre class="to${outCls(o)}">${esc(o)}</pre>`;
   });
   const t=$('#term');t.innerHTML=h;
-  t.scrollTop=t.scrollHeight;
+  t.scrollTop=t.scrollHeight;focusIfScrolls(t);
 }
 function renderExplain(){
   const {sc,i}=ST,st=sc.steps[i];
@@ -146,17 +179,21 @@ function renderArea(){
 function renderControls(){
   const {sc,i}=ST,n=sc.steps.length;
   const last=i===n-1,nb=$('#bNext');
+  // un botón que se deshabilita pierde el foco: antes se lo pasamos al principal
+  if(i===0&&[$('#bPrev'),$('#bReset')].includes(document.activeElement))nb.focus();
   $('#bPrev').disabled=i===0;$('#bReset').disabled=i===0;
-  nb.disabled=false;
   nb.textContent=last?advanceLabel():'Siguiente paso ›';
   nb.classList.toggle('go',last);
   $('#bPlay').textContent=ST.timer?'Pausar':(i===n-1?'Repetir':'Reproducir');
-  $('#dots').innerHTML=sc.steps.map((_,k)=>`<button type="button" class="${k===i?'now':k<i?'done':''}" data-k="${k}" aria-label="Ir al paso ${k}">${k}</button>`).join('');
+  // los puntos se crean una vez por escenario y después solo cambian de estado, así no pierden el foco
+  const dots=$('#dots');
+  if(dots.dataset.sc!==sc.id){dots.dataset.sc=sc.id;dots.innerHTML=sc.steps.map((_,k)=>`<button type="button" data-k="${k}" aria-label="Ir al paso ${k}">${k}</button>`).join('');}
+  [...dots.children].forEach((b,k)=>{b.className=k===i?'now':k<i?'done':'';if(k===i)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
 }
 function markDone(){
-  if(ST.i===ST.sc.steps.length-1&&!ST.done.has(ST.sc.id)){ST.done.add(ST.sc.id);save();renderNav();renderProgress();}
+  if(ST.i===ST.sc.steps.length-1&&!ST.done.has(ST.sc.id)){ST.done.add(ST.sc.id);undo=null;save();renderNav();renderProgress();}
 }
-function render(){renderGraph();renderTerm();renderExplain();renderArea();renderControls();markDone();}
+function render(){renderGraph();renderDescription();renderTerm();renderExplain();renderArea();renderControls();markDone();}
 function go(k){
   const n=ST.sc.steps.length;k=Math.max(0,Math.min(n-1,k));
   if(k<ST.i-1||k>ST.i+1){ST.i=k;initSvg();}else ST.i=k;
@@ -204,7 +241,7 @@ function renderCompare(){
   ];
   const vis=rows.filter(r=>LEVEL[r[0]]<=ST.lv);
   const cell=v=>{const [k,t]=v.split(':');return `<td><span class="${k}">${esc(t)}</span></td>`;};
-  $('#compare').innerHTML=`<p class="grp">Resumen</p><h2>Comparativa general</h2>
+  $('#compare').innerHTML=`<p class="grp">Resumen</p><h2 tabindex="-1">Comparativa general</h2>
   <p class="what">Operaciones de la ruta ${RUTA[ST.lv]}${ST.lv<3?' (cambiá de nivel arriba para ver más)':''}. Tocá el nombre para ver la animación.</p>
   <div class="tbl-wrap"><table><thead><tr><th>Operación</th><th>Reescribe historia</th><th>Requiere force push</th><th>Forma de la historia</th><th>Seguro en ramas compartidas</th><th>Ideal para</th></tr></thead><tbody>
   ${vis.map(r=>`<tr><td><button type="button" data-go="${r[0]}">${esc(r[1])}</button></td>${cell(r[2])}${cell(r[3])}<td>${esc(r[4])}</td>${cell(r[5])}<td>${esc(r[6])}</td></tr>`).join('')}
@@ -225,10 +262,10 @@ function renderCompare(){
 function load(id){
   stop();const sc=SC.find(s=>s.id===id)||SC[0];ST.sc=sc;
   markCurrent();
-  if(sc.compare){$('#scenario').hidden=true;$('#compare').hidden=false;renderCompare();return;}
+  if(sc.compare){$('#scenario').hidden=true;$('#compare').hidden=false;renderCompare();announce('Comparativa general');return;}
   $('#scenario').hidden=false;$('#compare').hidden=true;
   ST.snaps=build(sc);ST.i=0;initSvg();renderInfo(sc);render();
-  $('#graphWrap').scrollLeft=0;
+  announce(`${$('#scPos').textContent}: ${sc.title}`);
   store.set('scenario',id);
 }
 
@@ -237,6 +274,8 @@ ST.lv=1;ST.done=new Set();
 ST.lv=+store.get('level')||1;if(!LV_NAME[ST.lv])ST.lv=1;
 try{ST.done=new Set(JSON.parse(store.get('done')||'[]'));}catch(e){ST.done=new Set();}
 function save(){store.set('level',ST.lv);store.set('done',JSON.stringify([...ST.done]));}
+/** Progreso borrado por el último reinicio; null si no hay nada para deshacer. */
+let undo=null;
 const visible=()=>ROUTE.filter(id=>LEVEL[id]<=ST.lv);
 function nextInRoute(id){const v=visible(),k=v.indexOf(id);return k>=0&&k<v.length-1?v[k+1]:null;}
 function prevInRoute(id){const v=visible(),k=v.indexOf(id);return k>0?v[k-1]:null;}
@@ -251,12 +290,17 @@ function advance(){
   if(n)load(n);
   else if(ST.lv<3){setLevel(ST.lv+1);load(firstPending());}
   else load('compare');
-  $('.route').scrollIntoView({behavior:'smooth',block:'start'});
+  toTop();
 }
+function toTop(){$('.route').scrollIntoView({behavior:smooth(),block:'start'});}
+/** Lleva el foco al título cuando el botón que se tocó deja de existir. */
+function focusTitle(){(ST.sc.compare?$('#compare h2'):$('#scTitle')).focus({preventScroll:true});}
 /** Navegador de escenarios en la cabecera: ‹ 3 de 6 › */
 function renderScNav(){
   const v=visible(),k=v.indexOf(ST.sc.id),p=prevInRoute(ST.sc.id),n=nextInRoute(ST.sc.id);
   $('#scPos').textContent=`Escenario ${k+1} de ${v.length}`;
+  const a=document.activeElement;
+  if(!p&&a===$('#scPrev'))$('#scNext').focus();else if(!n&&a===$('#scNext'))$('#scPrev').focus();
   $('#scPrev').disabled=!p;$('#scNext').disabled=!n;
   $('#scPrev').title=p?SC.find(s=>s.id===p).title:'';$('#scNext').title=n?SC.find(s=>s.id===n).title:'';
 }
@@ -272,11 +316,11 @@ function renderNav(){
     const ids=ROUTE.filter(id=>LEVEL[id]===lv),d=ids.filter(id=>ST.done.has(id)).length;
     h+=`<h3>${LV_NAME[lv]} <span>${d}/${ids.length}</span></h3>`;o+=`<optgroup label="${LV_NAME[lv]}">`;
     ids.forEach(id=>{n++;const s=SC.find(x=>x.id===id),ok=ST.done.has(id);
-      h+=`<button type="button" data-id="${id}"><span class="num${ok?' done':''}" aria-label="${ok?'completado':'pendiente'}">${ok?'✓':n}</span>${esc(s.title)}</button>`;
+      h+=`<button type="button" data-id="${id}"><span class="num${ok?' done':''}" aria-hidden="true">${ok?'✓':n}</span><span>${esc(s.title)}</span>${ok?'<span class="sr-only">, completado</span>':''}</button>`;
       o+=`<option value="${id}">${n}. ${esc(s.title)}${ok?' ✓':''}</option>`;});
     o+='</optgroup>';
   }
-  h+=`<h3>Resumen</h3><button type="button" data-id="compare"><span class="num sum">Σ</span>Comparativa general</button>`;
+  h+=`<h3>Resumen</h3><button type="button" data-id="compare"><span class="num sum" aria-hidden="true">Σ</span>Comparativa general</button>`;
   o+=`<optgroup label="Resumen"><option value="compare">Comparativa general</option></optgroup>`;
   $('#nav').innerHTML=h;$('#navSelect').innerHTML=o;markCurrent();
 }
@@ -284,7 +328,8 @@ function renderProgress(){
   const v=visible(),d=v.filter(id=>ST.done.has(id)).length;
   $('#progTxt').innerHTML=`Ruta ${RUTA[ST.lv]}: <b>${d} de ${v.length}</b> escenarios completados`;
   $('#progBar').style.width=(v.length?d/v.length*100:0)+'%';
-  document.querySelectorAll('.lv button').forEach(b=>b.setAttribute('aria-checked',+b.dataset.lv===ST.lv?'true':'false'));
+  document.querySelectorAll('.lv button').forEach(b=>{const on=+b.dataset.lv===ST.lv;b.setAttribute('aria-checked',on?'true':'false');b.tabIndex=on?0:-1;});
+  const r=$('#progReset');r.hidden=!undo&&!ST.done.size;r.textContent=undo?'Deshacer reinicio':'Reiniciar progreso';
 }
 function setLevel(lv){
   ST.lv=lv;save();renderNav();renderProgress();
@@ -294,13 +339,26 @@ function setLevel(lv){
   else renderExplain();
 }
 document.querySelector('.lv').addEventListener('click',e=>{const b=e.target.closest('[data-lv]');if(b)setLevel(+b.dataset.lv);});
-$('#progReset').onclick=()=>{ST.done=new Set();save();renderNav();renderProgress();load(visible()[0]);};
+// grupo de radios: las flechas cambian de nivel, no de paso
+document.querySelector('.lv').addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  const d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];if(!d)return;
+  e.preventDefault();setLevel((ST.lv-1+d+3)%3+1);$(`.lv [data-lv="${ST.lv}"]`).focus();
+});
+$('#progReset').onclick=()=>{
+  if(undo){
+    const u=undo;undo=null;ST.done=u.done;setLevel(u.lv);load(u.id);announce('Progreso restaurado');
+  }else{
+    undo={done:ST.done,lv:ST.lv,id:ST.sc.id};ST.done=new Set();save();renderNav();renderProgress();load(visible()[0]);
+    announce('Progreso reiniciado. Podés deshacerlo con el mismo botón.');
+  }
+};
 $('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)load(b.dataset.id);});
 $('#navSelect').addEventListener('change',e=>load(e.target.value));
 $('#next').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.lvup){setLevel(ST.lv+1);load(firstPending());}else load(b.dataset.load);
-  $('.route').scrollIntoView({behavior:'smooth',block:'start'});
+  focusTitle();toTop();
 });
 renderNav();renderProgress();
 $('#bNext').onclick=()=>{stop();if(ST.i<ST.sc.steps.length-1)go(ST.i+1);else advance();};
@@ -311,13 +369,20 @@ $('#bReset').onclick=()=>{stop();ST.i=0;initSvg();render();};
 $('#bPlay').onclick=play;
 $('#dots').addEventListener('click',e=>{const b=e.target.closest('button');if(b){stop();go(+b.dataset.k);}});
 $('#term').addEventListener('click',e=>{const l=e.target.closest('.tl');if(l&&!l.classList.contains('future')){stop();go(+l.dataset.k);}});
-$('#compare').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){load(b.dataset.go);window.scrollTo({top:0,behavior:'smooth'});}});
+$('#compare').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){load(b.dataset.go);focusTitle();window.scrollTo({top:0,behavior:smooth()});}});
 document.addEventListener('keydown',e=>{
-  if(e.target.closest('select,input,textarea')||ST.sc?.compare)return;
-  if(e.key==='ArrowRight'){stop();if(ST.i<ST.sc.steps.length-1)go(ST.i+1);else advance();e.preventDefault();}
+  // no pisar atajos del navegador (Alt+← es "volver"), ni controles que ya usan las flechas
+  if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+  if(e.target.closest('select,input,textarea,#graphWrap[tabindex]')||ST.sc?.compare)return;
+  if(e.key==='ArrowRight'){
+    // con la tecla apretada se llega al final, pero no se salta de escenario
+    if(e.repeat&&ST.i===ST.sc.steps.length-1){e.preventDefault();return;}
+    stop();if(ST.i<ST.sc.steps.length-1)go(ST.i+1);else advance();e.preventDefault();}
   else if(e.key==='ArrowLeft'){stop();go(ST.i-1);e.preventDefault();}
   else if(e.key===' '&&!e.target.closest('button')){play();e.preventDefault();}
 });
+wrap.addEventListener('scroll',pinLaneTags,{passive:true});
+window.addEventListener('resize',()=>{if(ST.sc.compare)return;focusIfScrolls(wrap);focusIfScrolls($('#term'));follow(false);});
 // tema
 (function(){
   const t=store.get('theme');

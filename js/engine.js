@@ -46,13 +46,15 @@ const op={
     const why=mode==='lease'?'stale info':(S.tracked[k]===r?'non-fast-forward':'fetch first');
     S.out=TO+` ! [rejected]        ${br} -> ${br} (${why})\nerror: failed to push some refs`;return false;},
   rcommit(S,br,msg,author,lane){const k='origin/'+br,prev=S.remotes[k],id='C'+(++S.n);mk(S,{id,parents:[prev],lane,msg,author,remoteOnly:true});S.remotes[k]=id;S.out=TO+`   ${prev}..${id}  ${br} -> ${br}`;},
-  fetch(S){const ch=Object.keys(S.remotes).filter(k=>S.tracked[k]!==S.remotes[k]);const lines=ch.map(k=>`   ${S.tracked[k]||'*'}..${S.remotes[k]}  ${k.replace('origin/','')} -> ${k}`);S.tracked={...S.remotes};Object.values(S.commits).forEach(c=>c.remoteOnly=false);S.out=lines.length?'From github.com:equipo/app\n'+lines.join('\n'):'';},
+  fetch(S,o={}){const gone=Object.keys(S.tracked).filter(k=>!(k in S.remotes));const ch=Object.keys(S.remotes).filter(k=>S.tracked[k]!==S.remotes[k]);const lines=ch.map(k=>`   ${S.tracked[k]||'*'}..${S.remotes[k]}  ${k.replace('origin/','')} -> ${k}`);if(o.prune)lines.unshift(...gone.map(k=>` - [deleted]         (none) -> ${k}`));S.tracked=o.prune?{...S.remotes}:{...S.tracked,...S.remotes};Object.values(S.commits).forEach(c=>c.remoteOnly=false);S.out=lines.length?'From github.com:equipo/app\n'+lines.join('\n'):'';},
   del(S,n){delete S.branches[n];S.out=`Deleted branch ${n}.`;},
   delR(S,k){delete S.remotes[k];delete S.tracked[k];},
+  /** Borra la rama en GitHub. Tu repo la sigue recordando (tracked) hasta un fetch con prune. */
+  ghDelete(S,br){delete S.remotes['origin/'+br];S.out=`Deleted branch ${br}`;},
   ghMerge(S,br,msg){const m=S.remotes['origin/main'],t=S.remotes['origin/'+br],id='M'+(++S.mn);mk(S,{id,parents:[m,t],lane:0,msg,kind:'merge'});S.remotes['origin/main']=id;S.out=`Pull request #42 merged (${id})`;},
   ghSquash(S,br,msg){const m=S.remotes['origin/main'],id='S'+(++S.sn);mk(S,{id,parents:[m],lane:0,msg,kind:'squash'});S.remotes['origin/main']=id;S.out=`Pull request #42 squashed and merged (${id})`;},
   ghRebase(S,br){const m=S.remotes['origin/main'],t=S.remotes['origin/'+br];let b=m;for(const c of between(S,t,m)){const n=cid(S,c.id);mk(S,{id:n,parents:[b],lane:0,msg:c.msg,author:c.author});b=n;}S.remotes['origin/main']=b;S.out=`Pull request #42 rebased and merged (${b})`;},
-  pull(S,br){op.fetch(S);const r=S.remotes['origin/'+br],l=S.branches[br];S.branches[br]=r;S.out=(S.out?S.out+'\n':'')+`Updating ${l}..${r}\nFast-forward`;},
+  pull(S,br,o){op.fetch(S,o);const r=S.remotes['origin/'+br],l=S.branches[br];S.branches[br]=r;S.out=(S.out?S.out+'\n':'')+`Updating ${l}..${r}\nFast-forward`;},
 };
 function reachable(S){const roots=[...Object.values(S.branches),...Object.values(S.remotes)];const set=new Set();roots.forEach(r=>anc(S,r).forEach(x=>set.add(x)));return set;}
 

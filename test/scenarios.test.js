@@ -37,3 +37,22 @@ for (const sc of playable) {
     assert.ok(sc.info.pros.length && sc.info.cons.length && sc.info.when);
   });
 }
+
+const steps = id => SC.find(s => s.id === id).steps;
+const at = (id, cmd) => steps(id).findIndex(s => s.cmd === cmd);
+
+test('git pull divergente muestra el corte real antes de elegir merge', () => {
+  const k = at('pull-merge', 'git pull');
+  assert.match(steps('pull-merge')[k].out, /Need to specify how to reconcile divergent branches/);
+  const snap = build(SC.find(s => s.id === 'pull-merge'))[k];
+  assert.equal(snap.branches.main, 'C4', 'main no se mueve');
+  assert.equal(snap.commits.C3.remoteOnly, false, 'el fetch sí ocurrió');
+  assert.ok(at('pull-merge', 'git pull --no-rebase') > k);
+});
+
+for (const [id, del] of [['pr-squash', 'git branch -d feature'], ['pr-rebase', 'git branch -D feature']]) {
+  test(`${id}: la rama remota se borra y se hace prune antes de "${del}"`, () => {
+    const gh = at(id, 'Delete branch feature'), prune = at(id, 'git pull --prune');
+    assert.ok(gh > 0 && gh < prune && prune < at(id, del));
+  });
+}

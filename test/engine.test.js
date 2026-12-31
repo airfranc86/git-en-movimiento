@@ -127,3 +127,15 @@ test('fetch marca como conocidos los commits que estaban solo en el remoto', () 
   op.fetch(S);
   assert.equal(S.commits.C6.remoteOnly, false);
 });
+
+test('una rama borrada en GitHub sigue registrada en tu repo hasta el prune', () => {
+  const S = shared();
+  op.fetch(S);
+  op.ghDelete(S, 'feature');
+  assert.ok(!('origin/feature' in S.remotes));
+  op.fetch(S);
+  assert.ok('origin/feature' in S.tracked);
+  op.fetch(S, { prune: true });
+  assert.ok(!('origin/feature' in S.tracked));
+  assert.match(S.out, /\[deleted\].*origin\/feature/);
+});

@@ -28,6 +28,8 @@
   <button id="themeBtn" class="ghost" type="button" aria-label="Cambiar entre tema claro y oscuro">Tema</button>
 </header>
 
+<p class="sr-only" id="announce" role="status"></p>
+
 <div class="app">
   <nav id="nav" aria-label="Escenarios"></nav>
   <main>
@@ -50,18 +52,19 @@
           <button type="button" class="cbtn sm" id="scNext" aria-label="Escenario siguiente">›</button>
         </div>
         <p class="grp" id="scGroup"></p>
-        <h2 id="scTitle"></h2>
+        <h2 id="scTitle" tabindex="-1"></h2>
         <p class="what" id="scWhat"></p>
         <div class="badges" id="badges"></div>
       </div>
 
       <div class="stage">
-        <div class="graph-wrap" id="graphWrap"><svg id="graph" role="img" aria-label="Grafo de commits"></svg></div>
+        <div class="graph-wrap" id="graphWrap" role="region" aria-label="Grafo de commits"><svg id="graph" role="img" aria-label="Grafo de commits"></svg></div>
+        <ul class="sr-only" id="graphDetail" aria-label="Commits del grafo"></ul>
         <div class="legend">
           <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="var(--c0)"/></svg>commit</span>
           <span><svg width="20" height="20"><circle cx="10" cy="10" r="6" fill="var(--c0)"/><circle cx="10" cy="10" r="9" fill="none" stroke="var(--c0)" stroke-width="1.5"/></svg>merge commit (2 padres)</span>
           <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="var(--sheet)" stroke="var(--c2)" stroke-width="2" stroke-dasharray="3 2"/></svg>solo en GitHub (no lo bajaste)</span>
-          <span><svg width="16" height="16" opacity=".5"><circle cx="8" cy="8" r="6" fill="var(--sheet)" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="2 2"/></svg>huérfano: ninguna rama lo alcanza (solo en reflog)</span>
+          <span><svg width="16" height="16" opacity=".5"><circle cx="8" cy="8" r="6" fill="var(--sheet)" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="2 2"/></svg>huérfano: ninguna rama lo alcanza</span>
           <span><svg width="44" height="16"><rect x="1" y="2" width="42" height="12" rx="6" fill="var(--ink)"/></svg>HEAD -&gt; rama actual</span>
           <span><svg width="44" height="16"><rect x="1" y="2" width="42" height="12" rx="6" fill="var(--sheet2)" stroke="var(--ink3)" stroke-dasharray="3 2"/></svg>rama remota (origin/…)</span>
         </div>
@@ -69,18 +72,18 @@
           <button class="cbtn" id="bReset" type="button" aria-label="Volver al inicio">Inicio</button>
           <button class="cbtn" id="bPrev" type="button" aria-label="Paso anterior">‹ Anterior</button>
           <button class="cbtn primary" id="bPlay" type="button">Reproducir</button>
-          <button class="cbtn" id="bNext" type="button" aria-label="Paso siguiente">Siguiente ›</button>
+          <button class="cbtn" id="bNext" type="button">Siguiente ›</button>
           <span class="kbd">Flechas para avanzar (al final, pasan al siguiente escenario)</span>
           <div class="dots" id="dots"></div>
         </div>
       </div>
 
       <div class="split">
-        <div class="term" aria-label="Terminal">
+        <div class="term" role="group" aria-label="Terminal">
           <div class="term-bar"><span><i></i><i></i><i></i></span><span>~/app (bash)</span></div>
           <div class="term-body" id="term"></div>
         </div>
-        <div class="explain" aria-live="polite">
+        <div class="explain" aria-live="polite" aria-atomic="true">
           <div class="stepn" id="stepN"></div>
           <p class="stepcmd" id="stepCmd"></p>
           <div id="stepD"></div>
@@ -98,6 +101,7 @@
   </main>
 </div>
 <script src="js/engine.js"></script>
+<script src="js/describe.js"></script>
 <script src="js/scenarios.js"></script>
 <script src="js/app.js"></script>
 </body>
