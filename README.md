@@ -36,6 +36,8 @@ flowchart LR
     A["scenarios.js<br/>datos: setup + pasos"] --> B["engine.js<br/>mini-Git en memoria"]
     B --> C["build()<br/>una foto por paso"]
     C --> D["app.js<br/>render SVG + terminal"]
+    C --> F["describe.js<br/>el grafo en texto"]
+    F --> D
     D --> E(("Usuario"))
     E -- "Siguiente / Anterior" --> D
     T["tests con node:test"] -. verifican .-> B
@@ -54,9 +56,10 @@ flowchart LR
 ├── css/styles.css      # tema claro/oscuro con variables CSS
 ├── js/
 │   ├── engine.js       # mini-Git: commit, merge, rebase, push, fetch, reset...
+│   ├── describe.js     # el grafo en texto, para lectores de pantalla
 │   ├── scenarios.js    # los 16 escenarios, la ruta y los niveles
 │   └── app.js          # render, controles, progreso y configuración
-├── test/               # tests del motor y de cada escenario
+├── test/               # tests del motor, de cada escenario y contra Git real
 ├── vercel.json         # headers de seguridad (CSP) y caché
 └── .github/workflows/  # CI que corre los tests en cada push
 ```
@@ -74,6 +77,10 @@ flowchart LR
 **Seguridad aunque sea un sitio estático.** No hay scripts ni estilos inline, así que la Content Security Policy de `vercel.json` puede ser estricta (`script-src 'self'`). El único recurso externo es Google Fonts, con fuentes de sistema como respaldo.
 
 **Datos ficticios a propósito.** Lo que parece hardcodeado (`github.com:equipo/app.git`, "Ana", los mensajes de commit) es contenido de la simulación, no configuración real.
+
+**El grafo también se puede leer.** Un SVG animado no le dice nada a un lector de pantalla. `describe.js` traduce cada foto a texto: dónde está HEAD, a qué apunta cada rama y los padres de cada commit. En pantallas chicas, el grafo se desplaza solo hasta lo que cambió en el paso.
+
+**El contenido se contrasta con Git de verdad.** El motor es una simulación, así que puede enseñar algo que Git ya no hace. `test/git-real.test.js` ejecuta el Git instalado en repos descartables y verifica las afirmaciones más frágiles, como que `git pull` se detiene ante ramas divergentes si no configuraste nada.
 
 ## Qué dejé afuera (por ahora)
 
@@ -98,7 +105,7 @@ npm start          # sirve el proyecto en http://localhost:3000
 npm test
 ```
 
-Cubren las operaciones del motor (fast-forward, merge de tres vías, rebase, squash, cherry-pick, reset, revert, push rechazado, force y force-with-lease) y ejecutan los 16 escenarios completos verificando la integridad del grafo en cada paso. Corren automáticamente en GitHub Actions con cada push y cada Pull Request.
+Cubren las operaciones del motor (fast-forward, merge de tres vías, rebase, squash, cherry-pick, reset, revert, push rechazado, force y force-with-lease) y ejecutan los 16 escenarios completos verificando la integridad del grafo en cada paso. Los tests contra Git real necesitan Git 2.33 o superior; si no lo encuentran, se omiten. Corren automáticamente en GitHub Actions con cada push y cada Pull Request.
 
 ## Deploy en Vercel
 
