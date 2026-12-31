@@ -31,69 +31,75 @@
 <p class="sr-only" id="announce" role="status"></p>
 
 <div class="app">
-  <nav id="nav" aria-label="Escenarios"></nav>
-  <main>
-    <div class="route">
-      <div class="lv" role="radiogroup" aria-label="Nivel de aprendizaje">
-        <button type="button" role="radio" data-lv="1">Básico</button>
-        <button type="button" role="radio" data-lv="2">Intermedio</button>
-        <button type="button" role="radio" data-lv="3">Avanzado</button>
-      </div>
-      <div class="prog"><div class="prog-txt" id="progTxt"></div><div class="bar"><span id="progBar"></span></div></div>
-      <button type="button" class="link" id="progReset">Reiniciar progreso</button>
+  <button type="button" id="menuBtn" class="menu-btn" aria-expanded="false" aria-controls="routePanel"><span id="menuTxt"></span></button>
+  <aside class="route" id="routePanel" aria-label="Ruta de aprendizaje">
+    <div class="lv" role="radiogroup" aria-label="Nivel de aprendizaje">
+      <button type="button" role="radio" data-lv="1">Básico</button>
+      <button type="button" role="radio" data-lv="2">Intermedio</button>
+      <button type="button" role="radio" data-lv="3">Avanzado</button>
     </div>
-    <select id="navSelect" aria-label="Elegir escenario"></select>
-
+    <div class="prog"><div class="prog-txt" id="progTxt"></div><div class="bar"><span id="progBar"></span></div></div>
+    <nav id="nav" aria-label="Escenarios"></nav>
+    <button type="button" class="link" id="progReset">Reiniciar progreso</button>
+  </aside>
+  <main>
     <section id="scenario">
       <div class="sc-head">
-        <div class="scnav">
-          <button type="button" class="cbtn sm" id="scPrev" aria-label="Escenario anterior">‹</button>
-          <span id="scPos"></span>
-          <button type="button" class="cbtn sm" id="scNext" aria-label="Escenario siguiente">›</button>
+        <div class="eyebrow">
+          <p class="grp"><span id="scGroup"></span> · <span id="scPos"></span></p>
+          <span id="scRisk"></span>
+          <div class="sc-tools">
+            <button type="button" class="link" id="copyBtn">Copiar enlace</button>
+            <button type="button" class="cbtn sm" id="scPrev" aria-label="Escenario anterior">‹</button>
+            <button type="button" class="cbtn sm" id="scNext" aria-label="Escenario siguiente">›</button>
+          </div>
         </div>
-        <p class="grp" id="scGroup"></p>
         <h2 id="scTitle" tabindex="-1"></h2>
         <p class="what" id="scWhat"></p>
-        <div class="badges" id="badges"></div>
       </div>
 
-      <div class="stage">
+      <!-- En pantallas chicas .side y .rest se disuelven (display:contents) y el orden lo define el CSS -->
+      <div class="stage" id="stage">
         <div class="graph-wrap" id="graphWrap" role="region" aria-label="Grafo de commits"><svg id="graph" role="img" aria-label="Grafo de commits"></svg></div>
         <ul class="sr-only" id="graphDetail" aria-label="Commits del grafo"></ul>
-        <div class="legend">
-          <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="var(--c0)"/></svg>commit</span>
-          <span><svg width="20" height="20"><circle cx="10" cy="10" r="6" fill="var(--c0)"/><circle cx="10" cy="10" r="9" fill="none" stroke="var(--c0)" stroke-width="1.5"/></svg>merge commit (2 padres)</span>
-          <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="var(--sheet)" stroke="var(--c2)" stroke-width="2" stroke-dasharray="3 2"/></svg>solo en GitHub (no lo bajaste)</span>
-          <span><svg width="16" height="16" opacity=".5"><circle cx="8" cy="8" r="6" fill="var(--sheet)" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="2 2"/></svg>huérfano: ninguna rama lo alcanza</span>
-          <span><svg width="44" height="16"><rect x="1" y="2" width="42" height="12" rx="6" fill="var(--ink)"/></svg>HEAD -&gt; rama actual</span>
-          <span><svg width="44" height="16"><rect x="1" y="2" width="42" height="12" rx="6" fill="var(--sheet2)" stroke="var(--ink3)" stroke-dasharray="3 2"/></svg>rama remota (origin/…)</span>
+
+        <div class="side">
+          <div class="player" id="player" role="group" aria-label="Controles de reproducción">
+            <div class="dots" id="dots"></div>
+            <div class="controls">
+              <button class="cbtn icon" id="bPrev" type="button" aria-label="Paso anterior" title="Paso anterior">‹</button>
+              <button class="cbtn icon" id="bPlay" type="button"></button>
+              <button class="cbtn primary" id="bNext" type="button">Siguiente paso ›</button>
+            </div>
+          </div>
+          <div class="explain" id="explain" aria-live="polite" aria-atomic="true">
+            <div class="stepn" id="stepN"></div>
+            <p class="stepcmd" id="stepCmd"></p>
+            <div id="stepD"></div>
+            <div id="alert"></div>
+            <div id="next"></div>
+          </div>
         </div>
-        <div class="controls">
-          <button class="cbtn" id="bReset" type="button" aria-label="Volver al inicio">Inicio</button>
-          <button class="cbtn" id="bPrev" type="button" aria-label="Paso anterior">‹ Anterior</button>
-          <button class="cbtn primary" id="bPlay" type="button">Reproducir</button>
-          <button class="cbtn" id="bNext" type="button">Siguiente ›</button>
-          <span class="kbd">Flechas para avanzar (al final, pasan al siguiente escenario)</span>
-          <div class="dots" id="dots"></div>
+
+        <div class="rest">
+          <div class="area" id="area" hidden></div>
+          <div class="legend" id="legend">
+            <span><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="var(--c0)"/></svg>commit</span>
+            <span data-if="merge"><svg width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="var(--c0)"/><circle cx="10" cy="10" r="9" fill="none" stroke="var(--c0)" stroke-width="1.5"/></svg>merge commit (2 padres)</span>
+            <span data-if="remoteOnly"><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="var(--sheet)" stroke="var(--c2)" stroke-width="2" stroke-dasharray="3 2"/></svg>solo en GitHub</span>
+            <span data-if="orphan"><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="var(--sheet)" stroke="var(--ink3)" stroke-width="1.5" stroke-dasharray="2 2"/></svg>huérfano: ninguna rama lo alcanza</span>
+            <span><svg width="30" height="16" aria-hidden="true"><rect x="1" y="2" width="28" height="12" rx="6" fill="var(--ink)"/></svg>HEAD: dónde estás</span>
+            <span data-if="remote"><svg width="30" height="16" aria-hidden="true"><rect x="1" y="2" width="28" height="12" rx="6" fill="var(--sheet2)" stroke="var(--ink3)" stroke-dasharray="3 2"/></svg>rama en GitHub</span>
+            <span class="kbd">← → para avanzar</span>
+          </div>
+          <div class="term" role="group" aria-label="Terminal">
+            <div class="term-bar"><span><i></i><i></i><i></i></span><span>~/app (bash)</span></div>
+            <div class="term-body" id="term"></div>
+          </div>
         </div>
       </div>
 
-      <div class="split">
-        <div class="term" role="group" aria-label="Terminal">
-          <div class="term-bar"><span><i></i><i></i><i></i></span><span>~/app (bash)</span></div>
-          <div class="term-body" id="term"></div>
-        </div>
-        <div class="explain" aria-live="polite" aria-atomic="true">
-          <div class="stepn" id="stepN"></div>
-          <p class="stepcmd" id="stepCmd"></p>
-          <div id="stepD"></div>
-          <div id="alert"></div>
-          <div id="next"></div>
-        </div>
-      </div>
-
-      <div class="area" id="area" hidden></div>
-
+      <div class="badges" id="badges"></div>
       <div class="info" id="info"></div>
     </section>
 

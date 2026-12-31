@@ -16,6 +16,7 @@ Las explicaciones que encontraba eran texto o diagramas estáticos. Lo que me fa
 
 - **Ver 16 escenarios paso a paso**, cada uno con su comando, la salida real que mostraría la terminal y una explicación de lo que acaba de pasar.
 - **Seguir una ruta de aprendizaje** en tres niveles (básico, intermedio y avanzado, acumulativos), con progreso guardado en tu navegador. El botón "Siguiente" te lleva de un escenario al próximo sin tener que buscar nada.
+- **Compartir un enlace directo** a un escenario o a un paso puntual: `#force` abre Force push y `#force/3` lo abre en el paso 3. Sirve para responder una duda en el chat del equipo con "mirá esto".
 - **Comparar estrategias** en una tabla: qué reescribe historia, qué requiere force push, qué es seguro en ramas compartidas.
 - **Leer pros, contras y cuándo usar** cada operación, escritos desde la práctica y no desde la documentación oficial.
 
@@ -57,8 +58,8 @@ flowchart LR
 ├── js/
 │   ├── engine.js       # mini-Git: commit, merge, rebase, push, fetch, reset...
 │   ├── describe.js     # el grafo en texto, para lectores de pantalla
-│   ├── scenarios.js    # los 16 escenarios, la ruta y los niveles
-│   └── app.js          # render, controles, progreso y configuración
+│   ├── scenarios.js    # los 16 escenarios, la ruta, los niveles y los enlaces
+│   └── app.js          # render, controles, navegación, progreso y configuración
 ├── test/               # tests del motor, de cada escenario y contra Git real
 ├── vercel.json         # headers de seguridad (CSP) y caché
 └── .github/workflows/  # CI que corre los tests en cada push
@@ -79,6 +80,10 @@ flowchart LR
 **Datos ficticios a propósito.** Lo que parece hardcodeado (`github.com:equipo/app.git`, "Ana", los mensajes de commit) es contenido de la simulación, no configuración real.
 
 **El grafo también se puede leer.** Un SVG animado no le dice nada a un lector de pantalla. `describe.js` traduce cada foto a texto: dónde está HEAD, a qué apunta cada rama y los padres de cada commit. En pantallas chicas, el grafo se desplaza solo hasta lo que cambió en el paso.
+
+**Grafo, controles y explicación en la misma pantalla.** El grafo muestra qué cambió y el texto explica por qué: si hay que desplazarse para ir de uno al otro, la relación se pierde. En escritorio van lado a lado. En el teléfono, los controles quedan fijos abajo y la página sube sola cuando la explicación no entra.
+
+**La URL guarda dónde estás.** Cambiar de escenario suma una entrada al historial, así que "atrás" funciona; cambiar de paso solo actualiza el enlace. Un enlace mal escrito se ignora y abre la ruta normal.
 
 **El contenido se contrasta con Git de verdad.** El motor es una simulación, así que puede enseñar algo que Git ya no hace. `test/git-real.test.js` ejecuta el Git instalado en repos descartables y verifica las afirmaciones más frágiles, como que `git pull` se detiene ante ramas divergentes si no configuraste nada.
 
@@ -105,7 +110,7 @@ npm start          # sirve el proyecto en http://localhost:3000
 npm test
 ```
 
-Cubren las operaciones del motor (fast-forward, merge de tres vías, rebase, squash, cherry-pick, reset, revert, push rechazado, force y force-with-lease) y ejecutan los 16 escenarios completos verificando la integridad del grafo en cada paso. Los tests contra Git real necesitan Git 2.33 o superior; si no lo encuentran, se omiten. Corren automáticamente en GitHub Actions con cada push y cada Pull Request.
+Cubren las operaciones del motor (fast-forward, merge de tres vías, rebase, squash, cherry-pick, reset, revert, push rechazado, force y force-with-lease) y ejecutan los 16 escenarios completos verificando la integridad del grafo en cada paso. También comprueban que cada paso tenga un enlace que vuelve al mismo lugar. Los tests contra Git real necesitan Git 2.33 o superior; si no lo encuentran, se omiten. Corren automáticamente en GitHub Actions con cada push y cada Pull Request.
 
 ## Deploy en Vercel
 

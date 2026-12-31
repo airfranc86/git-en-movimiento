@@ -281,6 +281,16 @@ const LEVEL={basics:1,ff:1,merge:1,'pull-merge':1,revert:1,'pr-merge':1,rebase:2
 const LV_NAME={1:'Básico',2:'Intermedio',3:'Avanzado'};
 const RUTA={1:'básica',2:'intermedia',3:'avanzada'};
 
-Object.assign(G,{SC,ROUTE,LEVEL,LV_NAME,RUTA});
+/* Enlaces: #force abre el escenario, #force/3 lo abre en el paso 3 */
+const toHash=(id,step=0)=>`#${id}${step?'/'+step:''}`;
+/** @returns {{id:string, step:number}|null} null si el escenario no existe; el paso se acota al rango válido */
+function fromHash(hash){
+  const [id,k]=String(hash).replace(/^#/,'').split('/');
+  const sc=SC.find(s=>s.id===id);if(!sc)return null;
+  const last=sc.compare?0:sc.steps.length-1;
+  return {id,step:Math.max(0,Math.min(last,parseInt(k,10)||0))};
+}
+
+Object.assign(G,{SC,ROUTE,LEVEL,LV_NAME,RUTA,toHash,fromHash});
 if(typeof module!=='undefined'&&module.exports)module.exports=G;
 })(typeof globalThis!=='undefined'?globalThis:this);

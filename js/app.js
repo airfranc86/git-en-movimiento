@@ -4,11 +4,12 @@
  */
 (function () {
 'use strict';
-const {build,reachable,describe,SC,ROUTE,LEVEL,LV_NAME,RUTA}=window.GitSim;
+const {build,reachable,describe,SC,ROUTE,LEVEL,LV_NAME,RUTA,toHash,fromHash}=window.GitSim;
 
 /** Todo lo ajustable está acá. */
 const CONFIG={
-  graph:{DX:92,DY:120,TOP:100,LEFT:100}, // separación entre commits, entre carriles y márgenes del SVG
+  graph:{DX:84,DY:104,TOP:100,LEFT:92},    // separación entre commits, entre carriles y márgenes del SVG
+  maxZoom:1.25,                             // cuánto puede crecer el grafo si sobra ancho
   followPad:60,                             // aire alrededor de lo que se sigue al desplazar el grafo
   autoplayMs:2800,                          // tiempo entre pasos en modo reproducir
   storagePrefix:'gitsim:',                  // prefijo de claves en localStorage
@@ -27,6 +28,7 @@ const fmt=s=>esc(s).replace(/\|([^|]+)\|/g,'<code>$1</code>');
 function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);if(attrs)for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
 const trunc=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
 const {DX,DY,TOP,LEFT}=CONFIG.graph;
+const REF_H=22; // alto que ocupa cada etiqueta de rama apilada sobre un commit
 const pos=c=>({x:LEFT+(c.seq-1)*DX,y:TOP+c.lane*DY});
 const RISK={bajo:'Riesgo bajo',medio:'Riesgo medio',alto:'Riesgo alto'};
 
@@ -34,33 +36,50 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const smooth=()=>reduced.matches?'auto':'smooth';
 /** Mensaje breve para lectores de pantalla. */
 const announce=t=>{$('#announce').textContent=t;};
+/** Mismo corte que el media query de styles.css: panel de ruta plegado y controles fijos abajo. */
+const narrow=matchMedia('(max-width:980px)');
 
-const ST={sc:null,snaps:[],i:0,timer:null,L:null,M:null,lost:[]};
+const ST={sc:null,snaps:[],i:0,timer:null,L:null,M:null,lost:[],W:0,H:0,k:1};
 const svg=$('#graph'),wrap=$('#graphWrap');
 
 function initSvg(){
   svg.innerHTML='';
   let maxSeq=1,maxLane=ST.sc.lanes.length-1;
   ST.snaps.forEach(s=>Object.values(s.commits).forEach(c=>{maxSeq=Math.max(maxSeq,c.seq);maxLane=Math.max(maxLane,c.lane);}));
-  const W=LEFT+(maxSeq-1)*DX+90, H=TOP+maxLane*DY+62;
-  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);
+  const W=LEFT+(maxSeq-1)*DX+68, {y0,y1}=verticalRange(maxLane),H=y1-y0;
+  svg.setAttribute('viewBox',`0 ${y0} ${W} ${H}`);ST.W=W;ST.H=H;fitGraph();
   const L={lanes:el('g',{},svg),edges:el('g',{},svg),nodes:el('g',{},svg),refs:el('g',{},svg),tags:el('g',{},svg)};
   ST.sc.lanes.forEach((name,i)=>{const y=TOP+i*DY;el('line',{class:'lane-line',x1:LEFT-20,x2:W-10,y1:y,y2:y},L.lanes);
     const g=el('g',{class:'lane-tag'},L.tags);el('rect',{x:6,y:y-9,width:name.length*6+12,height:18,rx:4},g);const t=el('text',{class:'lane-lbl',x:12,y:y+4},g);t.textContent=name;});
   ST.L=L;ST.M={nodes:new Map(),edges:new Map(),refs:new Map()};ST.fresh=true;pinLaneTags();
 }
+/** Alto que usa este escenario en todos sus pasos: así el grafo no reserva lugar que nunca ocupa ni salta al avanzar. */
+function verticalRange(maxLane){
+  let stack=1,author=false;
+  ST.snaps.forEach(s=>{
+    const n={};
+    [...Object.values(s.branches),...Object.values(s.remotes)].forEach(id=>{if(s.commits[id].lane===0)stack=Math.max(stack,n[id]=(n[id]||0)+1);});
+    Object.values(s.commits).forEach(c=>{if(c.lane===maxLane&&c.author!=='vos')author=true;});
+  });
+  return {y0:TOP-40-(stack-1)*REF_H-14,y1:TOP+maxLane*DY+(author?56:44)};
+}
+/** Agranda el grafo si sobra ancho; nunca lo achica, porque el texto dejaría de leerse. */
+function fitGraph(){
+  ST.k=Math.max(1,Math.min(CONFIG.maxZoom,wrap.clientWidth/ST.W));
+  svg.setAttribute('width',ST.W*ST.k);svg.setAttribute('height',ST.H*ST.k);
+}
 /** Los nombres de carril quedan fijos a la izquierda aunque el grafo se desplace. */
-function pinLaneTags(){ST.L.tags.setAttribute('transform',`translate(${wrap.scrollLeft},0)`);}
+function pinLaneTags(){ST.L.tags.setAttribute('transform',`translate(${wrap.scrollLeft/ST.k},0)`);}
 /**
  * Si el grafo no entra en pantalla, lo desplaza hasta lo que importa en este
  * paso: HEAD, los commits recién creados y los que acaban de quedar huérfanos.
  * Si no entran todos, suelta primero los huérfanos y después HEAD.
  */
 function follow(animate){
-  const w=wrap.clientWidth,total=+svg.getAttribute('width'),s=ST.snaps[ST.i],pad=CONFIG.followPad;
+  const w=wrap.clientWidth,total=ST.W*ST.k,s=ST.snaps[ST.i],pad=CONFIG.followPad;
   if(total<=w)return;
   const head=s.branches[s.head],fresh=s.hl.filter(id=>s.commits[id]);
-  const range=ids=>{const xs=ids.map(id=>pos(s.commits[id]).x);return [Math.min(...xs)-pad,Math.max(...xs)+pad];};
+  const range=ids=>{const xs=ids.map(id=>pos(s.commits[id]).x*ST.k);return [Math.min(...xs)-pad,Math.max(...xs)+pad];};
   const options=[[head,...fresh,...ST.lost],[head,...fresh,...ST.lost.slice(-1)],[head,...fresh],[fresh[fresh.length-1]||head]].map(range);
   const [lo,hi]=options.find(([a,b])=>b-a<=w)||options[options.length-1];
   const left=Math.max(0,Math.min(total-w,(lo+hi-w)/2));
@@ -118,7 +137,7 @@ function renderGraph(){
   refs.forEach(r=>{
     want.add(r.key);const c=s.commits[r.at];if(!c)return;
     const idx=stack[r.at]=(stack[r.at]??-1)+1;
-    const w=r.label.length*6.4+16,{x,y}=pos(c),tx=x-w/2,ty=y-40-idx*22;
+    const w=r.label.length*6.4+10,{x,y}=pos(c),tx=x-w/2,ty=y-40-idx*REF_H;
     let g=M.refs.get(r.key);
     if(!g){g=el('g',{},L.refs);el('rect',{height:18,rx:9},g);el('text',{y:12.5},g);M.refs.set(r.key,g);
       g.style.transition='none';g.style.transform=`translate(${tx}px,${ty}px)`;g.getBoundingClientRect();g.style.transition='';
@@ -160,9 +179,9 @@ function renderExplain(){
   let nx='';
   if(i===sc.steps.length-1){
     const n=nextInRoute(sc.id),title=id=>esc(SC.find(s=>s.id===id).title);
-    if(n)nx=`<p>Escenario completado.</p><button type="button" data-load="${n}">Siguiente: ${title(n)}</button>`;
-    else if(ST.lv<3)nx=`<p>Completaste la ruta ${RUTA[ST.lv]}.</p><button type="button" data-lvup="1">Seguir con la ruta ${RUTA[ST.lv+1]}</button><button type="button" class="sec" data-load="compare">Ver comparativa</button>`;
-    else nx=`<p>Completaste la ruta completa.</p><button type="button" data-load="compare">Ver comparativa</button>`;
+    if(n)nx=`<p>Escenario completado.</p>Sigue: ${title(n)}.`;
+    else if(ST.lv<3)nx=`<p>Completaste la ruta ${RUTA[ST.lv]}.</p><button type="button" class="link" data-load="compare">Ver comparativa</button>`;
+    else nx=`<p>Completaste la ruta completa.</p>`;
     nx=`<div class="next">${nx}</div>`;
   }
   $('#next').innerHTML=nx;
@@ -172,33 +191,51 @@ function renderArea(){
   const a=$('#area');if(!ST.sc.showArea){a.hidden=true;return;}
   a.hidden=false;const s=ST.snaps[ST.i],hc=s.commits[s.branches[s.head]];
   const files=l=>l.length?l.map(f=>`<span class="file">${esc(f)}</span>`).join(''):'<span class="empty">vacío</span>';
-  a.innerHTML=`<div class="abox${s.area.wd.length?' has':''}"><h4>Working directory</h4><small>Lo que modificaste en disco</small>${files(s.area.wd)}</div>
-  <div class="abox${s.area.idx.length?' has':''}"><h4>Staging (índice)</h4><small>Lo que entra en el próximo commit</small>${files(s.area.idx)}</div>
-  <div class="abox"><h4>Repositorio (HEAD)</h4><small>Último commit de ${esc(s.head)}</small><span class="file">${esc(hc.id)}</span> <span class="empty">${esc(hc.msg)}</span></div>`;
+  const box=(on,title,hint,body)=>`<div class="abox${on?' has':''}"><h3>${title}</h3><small>${hint}</small><div>${body}</div></div>`;
+  a.innerHTML=box(s.area.wd.length,'Working directory','Lo que modificaste en disco',files(s.area.wd))
+    +box(s.area.idx.length,'Staging (índice)','Lo que entra en el próximo commit',files(s.area.idx))
+    +box(false,'Repositorio (HEAD)',`Último commit de ${esc(s.head)}`,`<span class="file">${esc(hc.id)}</span><span class="empty">${esc(hc.msg)}</span>`);
 }
+const icon=d=>`<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">${d}</svg>`;
+const ICON={
+  Reproducir:icon('<path d="M5 3l10 6-10 6z" fill="currentColor"/>'),
+  Pausar:icon('<path d="M4 3h3.5v12H4zM10.5 3H14v12h-3.5z" fill="currentColor"/>'),
+  Repetir:icon('<path d="M14.5 9a5.5 5.5 0 1 1-1.7-4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13.6 1.5v4.4H9.2z" fill="currentColor"/>'),
+};
 function renderControls(){
   const {sc,i}=ST,n=sc.steps.length;
   const last=i===n-1,nb=$('#bNext');
   // un botón que se deshabilita pierde el foco: antes se lo pasamos al principal
-  if(i===0&&[$('#bPrev'),$('#bReset')].includes(document.activeElement))nb.focus();
-  $('#bPrev').disabled=i===0;$('#bReset').disabled=i===0;
+  if(i===0&&document.activeElement===$('#bPrev'))nb.focus();
+  $('#bPrev').disabled=i===0;
   nb.textContent=last?advanceLabel():'Siguiente paso ›';
   nb.classList.toggle('go',last);
-  $('#bPlay').textContent=ST.timer?'Pausar':(i===n-1?'Repetir':'Reproducir');
+  const pl=$('#bPlay'),mode=ST.timer?'Pausar':last?'Repetir':'Reproducir';
+  if(pl.title!==mode){pl.title=mode;pl.setAttribute('aria-label',mode);pl.innerHTML=ICON[mode];}
   // los puntos se crean una vez por escenario y después solo cambian de estado, así no pierden el foco
   const dots=$('#dots');
-  if(dots.dataset.sc!==sc.id){dots.dataset.sc=sc.id;dots.innerHTML=sc.steps.map((_,k)=>`<button type="button" data-k="${k}" aria-label="Ir al paso ${k}">${k}</button>`).join('');}
+  if(dots.dataset.sc!==sc.id){dots.dataset.sc=sc.id;dots.innerHTML=sc.steps.map((_,k)=>`<button type="button" data-k="${k}" aria-label="${k?`Ir al paso ${k}`:'Ir al inicio'}">${k}</button>`).join('');}
   [...dots.children].forEach((b,k)=>{b.className=k===i?'now':k<i?'done':'';if(k===i)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
 }
 function markDone(){
   if(ST.i===ST.sc.steps.length-1&&!ST.done.has(ST.sc.id)){ST.done.add(ST.sc.id);undo=null;save();renderNav();renderProgress();}
 }
-function render(){renderGraph();renderDescription();renderTerm();renderExplain();renderArea();renderControls();markDone();}
+function render(){renderGraph();renderDescription();renderTerm();renderExplain();renderArea();renderControls();}
 function go(k){
   const n=ST.sc.steps.length;k=Math.max(0,Math.min(n-1,k));
   if(k<ST.i-1||k>ST.i+1){ST.i=k;initSvg();}else ST.i=k;
   // al saltar hacia atrás o adelante varios pasos, se redibuja de cero para evitar animaciones engañosas
-  render();
+  render();markDone();syncUrl();reveal();
+}
+/**
+ * En pantallas chicas, los controles fijos pueden tapar la explicación del paso.
+ * Sube la página lo justo para leerla, sin sacar el grafo de la vista.
+ */
+function reveal(){
+  if(!narrow.matches)return;
+  const hidden=$('#explain').getBoundingClientRect().bottom-(innerHeight-$('#player').offsetHeight);
+  const room=$('#stage').getBoundingClientRect().top;
+  if(hidden>0&&room>0)scrollBy({top:Math.min(hidden,room),behavior:smooth()});
 }
 function stop(){if(ST.timer){clearInterval(ST.timer);ST.timer=null;}}
 function play(){
@@ -210,15 +247,21 @@ function play(){
 
 function renderInfo(sc){
   $('#scGroup').textContent=sc.group;$('#scTitle').textContent=sc.title;$('#scWhat').innerHTML=fmt(sc.what);
-  const b=[`<span class="badge lvl"><b>${LV_NAME[LEVEL[sc.id]]}</b></span>`];
-  if(sc.risk!=='none')b.push(`<span class="badge r-${sc.risk}"><b>${RISK[sc.risk]}</b></span>`);
-  b.push(`<span class="badge">Reescribe historia: <b>${esc(sc.rewrites)}</b></span>`);
-  b.push(`<span class="badge">Force push: <b>${esc(sc.force)}</b></span>`);
-  $('#badges').innerHTML=b.join('');
+  $('#scRisk').innerHTML=sc.risk==='none'?'':`<span class="badge r-${sc.risk}"><b>${RISK[sc.risk]}</b></span>`;
+  $('#badges').innerHTML=`<span class="badge">Reescribe historia: <b>${esc(sc.rewrites)}</b></span><span class="badge">Force push: <b>${esc(sc.force)}</b></span>`;
+  renderLegend();
   const I=sc.info;
   $('#info').innerHTML=`<section class="pros"><h3>${sc.id==='basics'?'Ideas clave':'Pros'}</h3><ul>${I.pros.map(x=>`<li>${fmt(x)}</li>`).join('')}</ul></section>
   <section class="cons"><h3>${sc.id==='basics'?'Errores comunes':'Contras'}</h3><ul>${I.cons.map(x=>`<li>${fmt(x)}</li>`).join('')}</ul></section>
   <section class="when"><h3>Cuándo usarlo</h3><p>${fmt(I.when)}</p></section>`;
+}
+
+/** La leyenda explica solo los símbolos que aparecen en este escenario. */
+function renderLegend(){
+  const used={};
+  ST.snaps.forEach(s=>{const reach=reachable(s);if(Object.keys(s.remotes).length)used.remote=true;
+    Object.values(s.commits).forEach(c=>{if(c.kind==='merge')used.merge=true;if(c.remoteOnly&&reach.has(c.id))used.remoteOnly=true;if(!reach.has(c.id))used.orphan=true;});});
+  document.querySelectorAll('#legend [data-if]').forEach(e=>{e.hidden=!used[e.dataset.if];});
 }
 
 function renderCompare(){
@@ -242,8 +285,8 @@ function renderCompare(){
   const vis=rows.filter(r=>LEVEL[r[0]]<=ST.lv);
   const cell=v=>{const [k,t]=v.split(':');return `<td><span class="${k}">${esc(t)}</span></td>`;};
   $('#compare').innerHTML=`<p class="grp">Resumen</p><h2 tabindex="-1">Comparativa general</h2>
-  <p class="what">Operaciones de la ruta ${RUTA[ST.lv]}${ST.lv<3?' (cambiá de nivel arriba para ver más)':''}. Tocá el nombre para ver la animación.</p>
-  <div class="tbl-wrap"><table><thead><tr><th>Operación</th><th>Reescribe historia</th><th>Requiere force push</th><th>Forma de la historia</th><th>Seguro en ramas compartidas</th><th>Ideal para</th></tr></thead><tbody>
+  <p class="what">Operaciones de la ruta ${RUTA[ST.lv]}${ST.lv<3?' (cambiá de nivel en la ruta para ver más)':''}. Tocá el nombre para ver la animación.</p>
+  <div class="tbl-wrap" tabindex="0" role="region" aria-label="Tabla comparativa"><table><thead><tr><th>Operación</th><th>Reescribe historia</th><th>Requiere force push</th><th>Forma de la historia</th><th>Seguro en ramas compartidas</th><th>Ideal para</th></tr></thead><tbody>
   ${vis.map(r=>`<tr><td><button type="button" data-go="${r[0]}">${esc(r[1])}</button></td>${cell(r[2])}${cell(r[3])}<td>${esc(r[4])}</td>${cell(r[5])}<td>${esc(r[6])}</td></tr>`).join('')}
   </tbody></table></div>
   <div class="rules">
@@ -259,14 +302,28 @@ function renderCompare(){
   </ol></div>`;
 }
 
-function load(id){
-  stop();const sc=SC.find(s=>s.id===id)||SC[0];ST.sc=sc;
-  markCurrent();
-  if(sc.compare){$('#scenario').hidden=true;$('#compare').hidden=false;renderCompare();announce('Comparativa general');return;}
-  $('#scenario').hidden=false;$('#compare').hidden=true;
-  ST.snaps=build(sc);ST.i=0;initSvg();renderInfo(sc);render();
-  announce(`${$('#scPos').textContent}: ${sc.title}`);
-  store.set('scenario',id);
+/** Refleja escenario y paso en la URL. Cambiar de escenario suma al historial; cambiar de paso, no. */
+function syncUrl(push){
+  const h=toHash(ST.sc.id,ST.i);if(location.hash===h)return;
+  try{history[push?'pushState':'replaceState'](null,'',h);}catch(e){}
+}
+/** @param {{step?:number, push?:boolean}} o push:false al venir de la URL, para no duplicar el historial */
+function load(id,{step=0,push=true}={}){
+  stop();const sc=SC.find(s=>s.id===id)||SC[0];ST.sc=sc;ST.i=step;
+  markCurrent();document.title=`${sc.title} · Git en movimiento`;
+  $('#scenario').hidden=!!sc.compare;$('#compare').hidden=!sc.compare;
+  if(sc.compare){renderCompare();announce('Comparativa general');}
+  else{
+    ST.snaps=build(sc);initSvg();renderInfo(sc);render();
+    announce(`${$('#scPos').textContent}: ${sc.title}`);
+  }
+  store.set('scenario',id);syncUrl(push);
+}
+/** Abre lo que pide la URL. Si el escenario es de un nivel más alto, muestra esa ruta. */
+function openHash(){
+  const to=fromHash(location.hash);if(!to)return false;
+  if(LEVEL[to.id]>ST.lv){ST.lv=LEVEL[to.id];renderNav();renderProgress();}
+  load(to.id,{step:to.step,push:false});return true;
 }
 
 // ruta y navegación
@@ -282,7 +339,7 @@ function prevInRoute(id){const v=visible(),k=v.indexOf(id);return k>0?v[k-1]:nul
 /** Texto del botón principal cuando terminaste el escenario. */
 function advanceLabel(){
   if(nextInRoute(ST.sc.id))return 'Siguiente escenario ›';
-  return ST.lv<3?`Seguir con ruta ${RUTA[ST.lv+1]} ›`:'Ver comparativa ›';
+  return ST.lv<3?`Ruta ${RUTA[ST.lv+1]} ›`:'Ver comparativa ›';
 }
 /** Avanza al próximo escenario de la ruta; al final de un nivel, sube de nivel. */
 function advance(){
@@ -292,13 +349,14 @@ function advance(){
   else load('compare');
   toTop();
 }
-function toTop(){$('.route').scrollIntoView({behavior:smooth(),block:'start'});}
+/** Al cambiar de escenario: en pantallas chicas salta el encabezado para llegar antes al grafo. */
+function toTop(){scrollTo({top:narrow.matches?$('main').offsetTop:0,behavior:smooth()});}
 /** Lleva el foco al título cuando el botón que se tocó deja de existir. */
 function focusTitle(){(ST.sc.compare?$('#compare h2'):$('#scTitle')).focus({preventScroll:true});}
 /** Navegador de escenarios en la cabecera: ‹ 3 de 6 › */
 function renderScNav(){
   const v=visible(),k=v.indexOf(ST.sc.id),p=prevInRoute(ST.sc.id),n=nextInRoute(ST.sc.id);
-  $('#scPos').textContent=`Escenario ${k+1} de ${v.length}`;
+  $('#scPos').innerHTML=`<span class="word">Escenario </span>${k+1} de ${v.length}`;
   const a=document.activeElement;
   if(!p&&a===$('#scPrev'))$('#scNext').focus();else if(!n&&a===$('#scNext'))$('#scPrev').focus();
   $('#scPrev').disabled=!p;$('#scNext').disabled=!n;
@@ -308,25 +366,26 @@ const firstPending=()=>{const v=visible();return v.find(id=>!ST.done.has(id))||v
 function markCurrent(){
   const id=ST.sc?ST.sc.id:null;
   document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.id===id?'true':'false'));
-  if(id)$('#navSelect').value=id;
+  // la lista tiene scroll propio en escritorio: que el escenario actual siempre se vea
+  const b=$('#nav [aria-current="true"]');if(!b)return;
+  const panel=$('#routePanel'),p=panel.getBoundingClientRect(),q=b.getBoundingClientRect();
+  if(q.top<p.top||q.bottom>p.bottom)panel.scrollTop+=q.top-p.top-p.height/2;
 }
 function renderNav(){
-  let h='',o='',n=0;
+  let h='',n=0;
   for(let lv=1;lv<=ST.lv;lv++){
     const ids=ROUTE.filter(id=>LEVEL[id]===lv),d=ids.filter(id=>ST.done.has(id)).length;
-    h+=`<h3>${LV_NAME[lv]} <span>${d}/${ids.length}</span></h3>`;o+=`<optgroup label="${LV_NAME[lv]}">`;
+    h+=`<h2>${LV_NAME[lv]} <span>${d}/${ids.length}</span></h2>`;
     ids.forEach(id=>{n++;const s=SC.find(x=>x.id===id),ok=ST.done.has(id);
-      h+=`<button type="button" data-id="${id}"><span class="num${ok?' done':''}" aria-hidden="true">${ok?'✓':n}</span><span>${esc(s.title)}</span>${ok?'<span class="sr-only">, completado</span>':''}</button>`;
-      o+=`<option value="${id}">${n}. ${esc(s.title)}${ok?' ✓':''}</option>`;});
-    o+='</optgroup>';
+      h+=`<button type="button" data-id="${id}"><span class="num${ok?' done':''}" aria-hidden="true">${ok?'✓':n}</span><span>${esc(s.title)}</span>${ok?'<span class="sr-only">, completado</span>':''}</button>`;});
   }
-  h+=`<h3>Resumen</h3><button type="button" data-id="compare"><span class="num sum" aria-hidden="true">Σ</span>Comparativa general</button>`;
-  o+=`<optgroup label="Resumen"><option value="compare">Comparativa general</option></optgroup>`;
-  $('#nav').innerHTML=h;$('#navSelect').innerHTML=o;markCurrent();
+  h+=`<h2>Resumen</h2><button type="button" data-id="compare"><span class="num sum" aria-hidden="true">Σ</span>Comparativa general</button>`;
+  $('#nav').innerHTML=h;markCurrent();
 }
 function renderProgress(){
   const v=visible(),d=v.filter(id=>ST.done.has(id)).length;
-  $('#progTxt').innerHTML=`Ruta ${RUTA[ST.lv]}: <b>${d} de ${v.length}</b> escenarios completados`;
+  $('#progTxt').innerHTML=`Ruta ${RUTA[ST.lv]}: <b>${d} de ${v.length}</b> completados`;
+  $('#menuTxt').textContent=`Ruta ${RUTA[ST.lv]}: ${d} de ${v.length}`;
   $('#progBar').style.width=(v.length?d/v.length*100:0)+'%';
   document.querySelectorAll('.lv button').forEach(b=>{const on=+b.dataset.lv===ST.lv;b.setAttribute('aria-checked',on?'true':'false');b.tabIndex=on?0:-1;});
   const r=$('#progReset');r.hidden=!undo&&!ST.done.size;r.textContent=undo?'Deshacer reinicio':'Reiniciar progreso';
@@ -353,23 +412,33 @@ $('#progReset').onclick=()=>{
     announce('Progreso reiniciado. Podés deshacerlo con el mismo botón.');
   }
 };
-$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)load(b.dataset.id);});
-$('#navSelect').addEventListener('change',e=>load(e.target.value));
-$('#next').addEventListener('click',e=>{
+/** Panel de la ruta: siempre visible en escritorio, desplegable en pantallas chicas. */
+function menu(open){$('#menuBtn').setAttribute('aria-expanded',open?'true':'false');$('#routePanel').classList.toggle('open',open);}
+$('#menuBtn').onclick=()=>menu($('#menuBtn').getAttribute('aria-expanded')!=='true');
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#menuBtn').getAttribute('aria-expanded')==='true'){menu(false);$('#menuBtn').focus();}});
+$('#nav').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.lvup){setLevel(ST.lv+1);load(firstPending());}else load(b.dataset.load);
-  focusTitle();toTop();
+  menu(false);load(b.dataset.id);
+  if(narrow.matches)focusTitle();
+  toTop();
 });
+$('#next').addEventListener('click',e=>{const b=e.target.closest('button');if(b){load(b.dataset.load);focusTitle();toTop();}});
+let copyTimer;
+$('#copyBtn').onclick=async()=>{
+  let msg='Enlace copiado';
+  try{await navigator.clipboard.writeText(location.href);}catch(e){msg='Copialo de la barra de direcciones';}
+  $('#copyBtn').textContent=msg;announce(msg);
+  clearTimeout(copyTimer);copyTimer=setTimeout(()=>{$('#copyBtn').textContent='Copiar enlace';},2500);
+};
 renderNav();renderProgress();
 $('#bNext').onclick=()=>{stop();if(ST.i<ST.sc.steps.length-1)go(ST.i+1);else advance();};
 $('#scPrev').onclick=()=>{const p=prevInRoute(ST.sc.id);if(p)load(p);};
 $('#scNext').onclick=()=>{const n=nextInRoute(ST.sc.id);if(n)load(n);};
 $('#bPrev').onclick=()=>{stop();go(ST.i-1);};
-$('#bReset').onclick=()=>{stop();ST.i=0;initSvg();render();};
 $('#bPlay').onclick=play;
 $('#dots').addEventListener('click',e=>{const b=e.target.closest('button');if(b){stop();go(+b.dataset.k);}});
 $('#term').addEventListener('click',e=>{const l=e.target.closest('.tl');if(l&&!l.classList.contains('future')){stop();go(+l.dataset.k);}});
-$('#compare').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){load(b.dataset.go);focusTitle();window.scrollTo({top:0,behavior:smooth()});}});
+$('#compare').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){load(b.dataset.go);focusTitle();toTop();}});
 document.addEventListener('keydown',e=>{
   // no pisar atajos del navegador (Alt+← es "volver"), ni controles que ya usan las flechas
   if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
@@ -382,7 +451,7 @@ document.addEventListener('keydown',e=>{
   else if(e.key===' '&&!e.target.closest('button')){play();e.preventDefault();}
 });
 wrap.addEventListener('scroll',pinLaneTags,{passive:true});
-window.addEventListener('resize',()=>{if(ST.sc.compare)return;focusIfScrolls(wrap);focusIfScrolls($('#term'));follow(false);});
+window.addEventListener('resize',()=>{if(ST.sc.compare)return;fitGraph();focusIfScrolls(wrap);focusIfScrolls($('#term'));follow(false);});
 // tema
 (function(){
   const t=store.get('theme');
@@ -392,6 +461,10 @@ window.addEventListener('resize',()=>{if(ST.sc.compare)return;focusIfScrolls(wra
     const n=dark?'light':'dark';document.documentElement.dataset.theme=n;store.set('theme',n);
   };
 })();
-const start=store.get('scenario');
-load(start&&(start==='compare'||LEVEL[start]<=ST.lv)?start:firstPending());
+window.addEventListener('popstate',()=>{if(!openHash())load(firstPending(),{push:false});});
+// la URL manda; si no dice nada, se sigue donde quedaste
+if(!openHash()){
+  const start=store.get('scenario');
+  load(start&&(start==='compare'||LEVEL[start]<=ST.lv)?start:firstPending(),{push:false});
+}
 })();
