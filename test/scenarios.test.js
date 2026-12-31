@@ -56,3 +56,20 @@ for (const [id, del] of [['pr-squash', 'git branch -d feature'], ['pr-rebase', '
     assert.ok(gh > 0 && gh < prune && prune < at(id, del));
   });
 }
+
+test('cada paso de cada escenario tiene un enlace que vuelve al mismo lugar', () => {
+  for (const sc of playable)
+    for (let k = 0; k < sc.steps.length; k++)
+      assert.deepEqual(G.fromHash(G.toHash(sc.id, k)), { id: sc.id, step: k });
+  assert.equal(G.toHash('force', 0), '#force');
+  assert.equal(G.toHash('force', 3), '#force/3');
+  assert.deepEqual(G.fromHash('#compare'), { id: 'compare', step: 0 });
+});
+
+test('un enlace inválido no rompe: escenario desconocido se ignora y el paso se acota', () => {
+  for (const h of ['', '#', '#no-existe', '#constructor', '#%E0%A4%A']) assert.equal(G.fromHash(h), null);
+  assert.deepEqual(G.fromHash('#ff/99'), { id: 'ff', step: 2 });
+  assert.deepEqual(G.fromHash('#ff/-1'), { id: 'ff', step: 0 });
+  assert.deepEqual(G.fromHash('#ff/abc'), { id: 'ff', step: 0 });
+  assert.deepEqual(G.fromHash('#compare/4'), { id: 'compare', step: 0 });
+});
