@@ -98,7 +98,8 @@ main>section{max-width:1240px}
 .cbtn.icon{width:44px;padding:0;font-size:1.1rem}
 .controls .cbtn{height:44px}
 .cbtn.sm{height:30px;min-width:32px;padding:0 8px;font-size:1rem}
-.cbtn.primary{background:var(--ink);color:var(--sheet);border-color:var(--ink);flex:1;font-weight:600}
+.cbtn.primary{background:var(--ink);color:var(--sheet);border-color:var(--ink);font-weight:600}
+#bNext{flex:1}
 .cbtn.primary:hover:not(:disabled){background:var(--ink2)}
 .dots{display:flex;gap:6px;flex-wrap:wrap}
 .dots button{width:28px;height:28px;border-radius:50%;border:1px solid var(--rule);background:var(--sheet);font-size:.72rem;font-family:var(--mono);cursor:pointer;color:var(--ink3);padding:0}
@@ -111,20 +112,35 @@ main>section{max-width:1240px}
 .lv button:hover{color:var(--ink)}
 .lv button[aria-checked="true"]{background:var(--ink);color:var(--sheet);font-weight:600}
 .prog{margin:14px 10px 0}
-.prog-txt{font-size:.86rem;color:var(--ink2);margin-bottom:6px}
+.prog-txt{font-size:.84rem;color:var(--ink2);margin-bottom:6px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px}
+.prog-txt i{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--c1);margin-right:5px}
+.prog-txt i.practicado{background:var(--c1)}
 .prog-txt b{color:var(--ink)}
 #progReset{margin:16px 10px 0}
-.bar{height:6px;background:var(--sheet2);border-radius:3px;overflow:hidden}
-.bar span{display:block;height:100%;width:0;background:var(--c1);transition:width .5s ease-out}
+.bar{position:relative;height:6px;background:var(--sheet2);border-radius:3px;overflow:hidden}
+.bar span{position:absolute;inset:0 auto 0 0;width:0;background:var(--c1);transition:width .5s ease-out}
+#progSeen{opacity:.35}
 .link{background:none;border:0;padding:4px 0;color:var(--ink3);font-size:.84rem;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .link:hover{color:var(--ink)}
-nav h2 span{float:right;font-weight:500}
 nav .num{width:21px;height:21px;border-radius:50%;border:1.5px solid var(--rule);font:600 .7rem var(--mono);display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--ink3);background:var(--sheet)}
-nav .num.done{background:var(--c1);border-color:var(--c1);color:var(--onc)}
-nav button[aria-current="true"] .num:not(.done){border-color:var(--c0);color:var(--c0)}
+/* visto: contorno; practicado: relleno */
+nav .num.visto{border-color:var(--c1);color:var(--c1)}
+nav .num.practicado{background:var(--c1);border-color:var(--c1);color:var(--onc)}
+nav button[aria-current="true"] .num:not(.visto,.practicado){border-color:var(--c0);color:var(--c0)}
 nav .num.sum{border-style:dashed}
 .next{margin-top:14px;padding-top:12px;border-top:1px dashed var(--rule);font-size:.92rem;color:var(--ink2)}
-.next p{margin:0;font-size:.9rem;color:var(--ok);font-weight:600}
+.next p{margin:0 0 2px;font-size:.9rem}
+.next .link{color:var(--c0);font-weight:600}
+.hit{margin:0 0 8px;color:var(--ok);font-weight:600;font-size:.92rem}
+#verdict .alert{margin:0 0 10px}
+
+/* pregunta de predicción */
+.ask{margin-top:12px;padding-top:12px;border-top:1px dashed var(--rule)}
+.ask h3{margin:0;font-size:.82rem;font-weight:600;color:var(--c0)}
+.ask p{margin:2px 0 8px;font-weight:600;line-height:1.4}
+.ask p code{white-space:nowrap}
+.ask button{display:block;width:100%;min-height:40px;margin-top:6px;padding:7px 12px;text-align:left;font-size:.9rem;line-height:1.35;border:1px solid var(--ink3);border-radius:8px;background:var(--sheet);color:var(--ink);cursor:pointer}
+.ask button:hover{border-color:var(--c0);background:var(--infobg)}
 
 /* svg */
 .lane-line{stroke:var(--rule);stroke-width:1;stroke-dasharray:2 5}
@@ -260,6 +276,8 @@ td button{background:none;border:0;padding:0;color:var(--c0);font-weight:600;cur
   #scGroup{overflow:hidden;text-overflow:ellipsis}
   .grp .word{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   #copyBtn{display:none} /* en el teléfono, compartir ya está en el navegador */
+  .player button{scroll-margin-bottom:-110px} /* ya están siempre a la vista: enfocarlos no debe mover la página */
+  .ask button{min-height:44px}
   .sc-tools .cbtn{display:inline-flex;height:36px;min-width:40px}
   .sc-head h2{font-size:1.35rem}
   .sc-head{margin-bottom:10px}
