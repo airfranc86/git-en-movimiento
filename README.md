@@ -15,7 +15,8 @@ Las explicaciones que encontraba eran texto o diagramas estáticos. Lo que me fa
 ## Qué podés hacer
 
 - **Ver 16 escenarios paso a paso**, cada uno con su comando, la salida real que mostraría la terminal y una explicación de lo que acaba de pasar.
-- **Seguir una ruta de aprendizaje** en tres niveles (básico, intermedio y avanzado, acumulativos), con progreso guardado en tu navegador. El botón "Siguiente" te lleva de un escenario al próximo sin tener que buscar nada.
+- **Predecir antes de ver.** En los pasos clave, el simulador te pregunta qué va a pasar. Tu respuesta ejecuta el comando y el grafo muestra si acertaste; si no, te explica por qué esa opción no era. Podés saltar cualquier pregunta.
+- **Seguir una ruta de aprendizaje** en tres niveles (básico, intermedio y avanzado, acumulativos), con progreso guardado en tu navegador. Distingue lo que solo **viste** de lo que **practicaste**: un escenario cuenta como practicado cuando acertaste todas sus predicciones. El botón "Siguiente" te lleva de un escenario al próximo sin tener que buscar nada.
 - **Compartir un enlace directo** a un escenario o a un paso puntual: `#force` abre Force push y `#force/3` lo abre en el paso 3. Sirve para responder una duda en el chat del equipo con "mirá esto".
 - **Comparar estrategias** en una tabla: qué reescribe historia, qué requiere force push, qué es seguro en ramas compartidas.
 - **Leer pros, contras y cuándo usar** cada operación, escritos desde la práctica y no desde la documentación oficial.
@@ -34,6 +35,7 @@ No hay Git real corriendo. Escribí un **mini-Git en memoria** que modela solo l
 
 ```mermaid
 flowchart LR
+    Q["questions.js<br/>predicciones"] --> D
     A["scenarios.js<br/>datos: setup + pasos"] --> B["engine.js<br/>mini-Git en memoria"]
     B --> C["build()<br/>una foto por paso"]
     C --> D["app.js<br/>render SVG + terminal"]
@@ -43,6 +45,7 @@ flowchart LR
     E -- "Siguiente / Anterior" --> D
     T["tests con node:test"] -. verifican .-> B
     T -. verifican .-> A
+    T -. verifican .-> Q
 ```
 
 1. Cada escenario declara un estado inicial y una lista de pasos (comando, operación y explicación).
@@ -59,6 +62,7 @@ flowchart LR
 │   ├── engine.js       # mini-Git: commit, merge, rebase, push, fetch, reset...
 │   ├── describe.js     # el grafo en texto, para lectores de pantalla
 │   ├── scenarios.js    # los 16 escenarios, la ruta, los niveles y los enlaces
+│   ├── questions.js    # preguntas de predicción y qué cuenta como practicado
 │   └── app.js          # render, controles, navegación, progreso y configuración
 ├── test/               # tests del motor, de cada escenario y contra Git real
 ├── vercel.json         # headers de seguridad (CSP) y caché
@@ -82,6 +86,8 @@ flowchart LR
 **El grafo también se puede leer.** Un SVG animado no le dice nada a un lector de pantalla. `describe.js` traduce cada foto a texto: dónde está HEAD, a qué apunta cada rama y los padres de cada commit. En pantallas chicas, el grafo se desplaza solo hasta lo que cambió en el paso.
 
 **Grafo, controles y explicación en la misma pantalla.** El grafo muestra qué cambió y el texto explica por qué: si hay que desplazarse para ir de uno al otro, la relación se pierde. En escritorio van lado a lado. En el teléfono, los controles quedan fijos abajo y la página sube sola cuando la explicación no entra.
+
+**Preguntar antes, no después.** Mirar una animación es cómodo, pero es fácil creer que se entendió. Por eso la pregunta va antes del paso, cuando todavía hay que jugarse por una respuesta. Cada opción incorrecta es un malentendido frecuente ("el rebase mueve los commits", "`reflog` recupera todo") y tiene su propia explicación.
 
 **La URL guarda dónde estás.** Cambiar de escenario suma una entrada al historial, así que "atrás" funciona; cambiar de paso solo actualiza el enlace. Un enlace mal escrito se ignora y abre la ruta normal.
 
@@ -110,7 +116,7 @@ npm start          # sirve el proyecto en http://localhost:3000
 npm test
 ```
 
-Cubren las operaciones del motor (fast-forward, merge de tres vías, rebase, squash, cherry-pick, reset, revert, push rechazado, force y force-with-lease) y ejecutan los 16 escenarios completos verificando la integridad del grafo en cada paso. También comprueban que cada paso tenga un enlace que vuelve al mismo lugar. Los tests contra Git real necesitan Git 2.33 o superior; si no lo encuentran, se omiten. Corren automáticamente en GitHub Actions con cada push y cada Pull Request.
+Cubren las operaciones del motor (fast-forward, merge de tres vías, rebase, squash, cherry-pick, reset, revert, push rechazado, force y force-with-lease) y ejecutan los 16 escenarios completos verificando la integridad del grafo en cada paso. Cada respuesta correcta de las preguntas se compara con lo que hace el motor en ese paso, y las más delicadas también con Git real. También comprueban que cada paso tenga un enlace que vuelve al mismo lugar. Los tests contra Git real necesitan Git 2.33 o superior; si no lo encuentran, se omiten. Corren automáticamente en GitHub Actions con cada push y cada Pull Request.
 
 ## Deploy en Vercel
 

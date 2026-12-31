@@ -35,8 +35,9 @@ function sandbox(t) {
     assert.ok(r.ok, `git ${args.join(' ')}: ${r.out}`);
     return r.out.trim();
   };
+  const write = (dir, name, text) => fs.writeFileSync(path.join(root, dir, name), text);
   const commit = (dir, name) => {
-    fs.writeFileSync(path.join(root, dir, name), name);
+    write(dir, name, name);
     git(dir, 'add', '.');
     git(dir, 'commit', '-m', name);
   };
@@ -44,7 +45,7 @@ function sandbox(t) {
   git('.', 'clone', 'app.git', 'vos');
   commit('vos', 'c1');
   git('vos', 'push', '-u', 'origin', 'main');
-  return { run, git, commit };
+  return { run, git, commit, write };
 }
 
 test('git pull sin configurar corta si las ramas divergieron, pero ya hizo el fetch', { skip }, t => {
@@ -93,4 +94,55 @@ test('tras un squash, -d borra la rama con un warning si origin/feature sigue ah
   const del = run('vos', 'branch', '-d', 'feature');
   assert.equal(del.ok, true);
   assert.match(del.out, /not yet merged to HEAD/);
+});
+
+/* Lo que afirman las preguntas de predicción y más fácil sería enseñar mal */
+
+test('force-with-lease protege antes del fetch y deja de proteger después', { skip }, t => {
+  const { run, git, commit } = sandbox(t);
+  git('vos', 'switch', '-c', 'feature');
+  commit('vos', 'c4');
+  git('vos', 'push', '-u', 'origin', 'feature');
+  git('.', 'clone', '-b', 'feature', 'app.git', 'ana');
+  commit('ana', 'c6');
+  git('ana', 'push');
+  git('vos', 'commit', '--amend', '-m', 'c4 bis');
+
+  const before = run('vos', 'push', '--force-with-lease');
+  assert.equal(before.ok, false);
+  assert.match(before.out, /rejected/);
+  git('vos', 'fetch');
+  assert.match(git('vos', 'push', '--force-with-lease'), /forced update/);
+  assert.doesNotMatch(git('app.git', 'log', '--all', '--format=%s'), /c6/);
+});
+
+test('reset: soft deja en staging, mixed en el directorio y hard descarta solo lo no commiteado', { skip }, t => {
+  const { git, commit, write } = sandbox(t);
+  commit('vos', 'c2');
+  git('vos', 'reset', '--soft', 'HEAD~1');
+  assert.equal(git('vos', 'status', '--porcelain'), 'A  c2');
+  git('vos', 'reset', '--hard', 'ORIG_HEAD');
+  git('vos', 'reset', 'HEAD~1');
+  assert.equal(git('vos', 'status', '--porcelain'), '?? c2');
+  git('vos', 'add', '.');
+  git('vos', 'reset', '--hard', 'ORIG_HEAD');
+
+  write('vos', 'c1', 'sin commitear');
+  git('vos', 'reset', '--hard', 'HEAD~1');
+  git('vos', 'reset', '--hard', 'HEAD@{1}');
+  assert.equal(git('vos', 'log', '-1', '--format=%s'), 'c2', 'el commit se recupera');
+  assert.equal(git('vos', 'show', 'HEAD:c1'), 'c1');
+  assert.equal(git('vos', 'status', '--porcelain'), '', 'lo no commiteado no vuelve');
+});
+
+test('cherry-pick y después merge: el fix queda dos veces en la historia, sin conflicto', { skip }, t => {
+  const { git, commit } = sandbox(t);
+  git('vos', 'switch', '-c', 'feature');
+  commit('vos', 'fix');
+  commit('vos', 'wip');
+  git('vos', 'switch', 'main');
+  commit('vos', 'c5');
+  git('vos', 'cherry-pick', 'feature~1');
+  git('vos', 'merge', '--no-edit', 'feature');
+  assert.equal(git('vos', 'log', '--format=%s').split('\n').filter(s => s === 'fix').length, 2);
 });

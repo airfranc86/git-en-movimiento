@@ -4,7 +4,8 @@
  */
 (function () {
 'use strict';
-const {build,reachable,describe,SC,ROUTE,LEVEL,LV_NAME,RUTA,toHash,fromHash}=window.GitSim;
+const {build,reachable,describe,SC,ROUTE,LEVEL,LV_NAME,RUTA,toHash,fromHash,
+  QUESTIONS,questionKey,questionBefore,isPracticed}=window.GitSim;
 
 /** Todo lo ajustable está acá. */
 const CONFIG={
@@ -39,7 +40,7 @@ const announce=t=>{$('#announce').textContent=t;};
 /** Mismo corte que el media query de styles.css: panel de ruta plegado y controles fijos abajo. */
 const narrow=matchMedia('(max-width:980px)');
 
-const ST={sc:null,snaps:[],i:0,timer:null,L:null,M:null,lost:[],W:0,H:0,k:1};
+const ST={sc:null,snaps:[],i:0,timer:null,L:null,M:null,lost:[],W:0,H:0,k:1,picks:{},askNext:false};
 const svg=$('#graph'),wrap=$('#graphWrap');
 
 function initSvg(){
@@ -176,16 +177,81 @@ function renderExplain(){
   $('#stepCmd').hidden=!st.cmd;
   $('#stepD').innerHTML=`<p>${fmt(st.d)}</p>`;
   $('#alert').innerHTML=st.alert?`<div class="alert ${st.alert.t}"><strong>${esc(st.alert.h)}</strong>${fmt(st.alert.m)}</div>`:'';
+  renderVerdict();
   let nx='';
   if(i===sc.steps.length-1){
     const n=nextInRoute(sc.id),title=id=>esc(SC.find(s=>s.id===id).title);
-    if(n)nx=`<p>Escenario completado.</p>Sigue: ${title(n)}.`;
-    else if(ST.lv<3)nx=`<p>Completaste la ruta ${RUTA[ST.lv]}.</p><button type="button" class="link" data-load="compare">Ver comparativa</button>`;
-    else nx=`<p>Completaste la ruta completa.</p>`;
-    nx=`<div class="next">${nx}</div>`;
+    if(n)nx=`Sigue: ${title(n)}.`;
+    else if(ST.lv<3)nx=`Llegaste al final de la ruta ${RUTA[ST.lv]}. <button type="button" class="link" data-load="compare">Ver comparativa</button>`;
+    else nx='Llegaste al final de la ruta completa.';
+    nx=`<div class="next">${scoreLine()}<div>${nx}</div></div>`;
   }
   $('#next').innerHTML=nx;
   renderScNav();
+}
+/* ---- predicciones: se responde antes de ver el paso y el grafo muestra si acertaste ---- */
+/** Pregunta sobre el paso siguiente que todavía no respondiste en esta pasada. */
+function pendingQuestion(){
+  const q=questionBefore(ST.sc.id,ST.i+1);
+  return q&&!(q.at in ST.picks)?q:null;
+}
+function renderAsk(){
+  // en modo reproducir se mira: la pregunta aparecería y se iría sin dar tiempo a leerla
+  const q=ST.timer?null:pendingQuestion(),key=q?questionKey(ST.sc.id,q.at):'',box=$('#ask');
+  if(box.dataset.key===key)return;
+  box.dataset.key=key;
+  box.innerHTML=q?`<div class="ask" role="group" aria-labelledby="askQ"><h3>Antes de seguir</h3><p id="askQ">${fmt(q.q)}</p>${
+    q.a.map((o,k)=>`<button type="button" data-pick="${k}">${fmt(o.t)}</button>`).join('')}</div>`:'';
+}
+/** Cuánto hay que desplazar la página para ver la pregunta entera (0 si ya se ve). */
+function askHidden(){
+  if(!$('#ask').dataset.key)return 0;
+  const r=$('#ask').getBoundingClientRect(),limit=narrow.matches?$('#player').getBoundingClientRect().top:innerHeight;
+  // en pantallas muy bajas no entra: alcanza con que empiece arriba de todo
+  return Math.max(0,Math.ceil(Math.min(r.bottom-limit,r.top)));
+}
+/** El botón principal no ofrece saltar una pregunta que todavía no se vio. */
+function renderNext(){
+  const last=ST.i===ST.sc.steps.length-1,nb=$('#bNext'),asking=!!$('#ask').dataset.key,hidden=askHidden()>1;
+  const label=last?advanceLabel():!asking?'Siguiente paso ›':hidden?'Ver la pregunta ›':'Saltar pregunta ›';
+  if(nb.textContent!==label)nb.textContent=label;
+  ST.askNext=asking&&hidden;
+  nb.classList.toggle('primary',!asking||hidden);nb.classList.toggle('go',last);
+}
+/** Botón principal y flecha derecha: ir a la pregunta, al paso o al escenario siguiente. */
+function next(){
+  stop();renderAsk();
+  const hidden=askHidden();
+  if(hidden>1){scrollBy({top:hidden,behavior:smooth()});renderNext();}
+  // el botón todavía decía "Ver la pregunta": se cumple eso, no se la saltea
+  else if(ST.askNext)renderNext();
+  else if(ST.i<ST.sc.steps.length-1)go(ST.i+1);
+  else advance();
+}
+/** Devolución de lo que respondiste antes de llegar a este paso. */
+function renderVerdict(){
+  const q=questionBefore(ST.sc.id,ST.i),o=q&&q.a[ST.picks[q.at]];
+  $('#verdict').innerHTML=!o?'':o.ok?`<p class="hit">✓ Acertaste: ${fmt(o.t)}</p>`
+    :`<div class="alert info"><strong>No era eso</strong>Respondiste «${fmt(o.t)}». ${fmt(o.why)}</div>`;
+}
+function pick(k){
+  const q=pendingQuestion();if(!q)return;
+  ST.picks[q.at]=k;
+  if(q.a[k].ok&&!ST.hits.has(questionKey(ST.sc.id,q.at))){
+    ST.hits.add(questionKey(ST.sc.id,q.at));undo=null;save();renderNav();renderProgress();
+  }
+  // la opción que tenía el foco desaparece: seguir desde el botón principal
+  $('#bNext').focus({preventScroll:true});
+  go(q.at);
+}
+/** Cierre del escenario: cómo te fue y, si queda algo por acertar, cómo volver a intentarlo. */
+function scoreLine(){
+  const qs=QUESTIONS[ST.sc.id],seen=qs.filter(q=>q.at in ST.picks),ok=seen.filter(q=>q.a[ST.picks[q.at]].ok).length;
+  const again=t=>` <button type="button" class="link" data-load="${ST.sc.id}">${t}</button>`;
+  const total=qs.length===1?'la predicción':`las ${qs.length} predicciones`;
+  if(ok===qs.length)return `<p class="hit">Escenario practicado: acertaste ${total}.</p>`;
+  if(seen.length)return `<p>${ok?`Acertaste ${ok} de ${qs.length} predicciones.`:qs.length===1?'Esta predicción quedó para repasar.':'Estas predicciones quedaron para repasar.'}${again('Intentar de nuevo')}</p>`;
+  return isPracticed(ST.sc.id,ST.hits)?'<p class="hit">Escenario ya practicado.</p>':`<p>Escenario visto.${again('Practicarlo con preguntas')}</p>`;
 }
 function renderArea(){
   const a=$('#area');if(!ST.sc.showArea){a.hidden=true;return;}
@@ -208,8 +274,7 @@ function renderControls(){
   // un botón que se deshabilita pierde el foco: antes se lo pasamos al principal
   if(i===0&&document.activeElement===$('#bPrev'))nb.focus();
   $('#bPrev').disabled=i===0;
-  nb.textContent=last?advanceLabel():'Siguiente paso ›';
-  nb.classList.toggle('go',last);
+  renderAsk();renderNext();
   const pl=$('#bPlay'),mode=ST.timer?'Pausar':last?'Repetir':'Reproducir';
   if(pl.title!==mode){pl.title=mode;pl.setAttribute('aria-label',mode);pl.innerHTML=ICON[mode];}
   // los puntos se crean una vez por escenario y después solo cambian de estado, así no pierden el foco
@@ -228,14 +293,17 @@ function go(k){
   render();markDone();syncUrl();reveal();
 }
 /**
- * En pantallas chicas, los controles fijos pueden tapar la explicación del paso.
- * Sube la página lo justo para leerla, sin sacar el grafo de la vista.
+ * En pantallas chicas no entra todo a la vez. Al cambiar de paso, el grafo tiene
+ * que verse (si quedó tapado arriba, vuelve) y, sin perderlo, lo más posible de
+ * la explicación, que puede estar debajo de los controles fijos.
  */
 function reveal(){
   if(!narrow.matches)return;
   const hidden=$('#explain').getBoundingClientRect().bottom-(innerHeight-$('#player').offsetHeight);
   const room=$('#stage').getBoundingClientRect().top;
-  if(hidden>0&&room>0)scrollBy({top:Math.min(hidden,room),behavior:smooth()});
+  const top=room<0?room:Math.min(Math.max(hidden,0),room);
+  if(top)scrollBy({top,behavior:smooth()});
+  renderNext(); // el evento scroll llega un cuadro después
 }
 function stop(){if(ST.timer){clearInterval(ST.timer);ST.timer=null;}}
 function play(){
@@ -309,7 +377,7 @@ function syncUrl(push){
 }
 /** @param {{step?:number, push?:boolean}} o push:false al venir de la URL, para no duplicar el historial */
 function load(id,{step=0,push=true}={}){
-  stop();const sc=SC.find(s=>s.id===id)||SC[0];ST.sc=sc;ST.i=step;
+  stop();const sc=SC.find(s=>s.id===id)||SC[0];ST.sc=sc;ST.i=step;ST.picks={};
   markCurrent();document.title=`${sc.title} · Git en movimiento`;
   $('#scenario').hidden=!!sc.compare;$('#compare').hidden=!sc.compare;
   if(sc.compare){renderCompare();announce('Comparativa general');}
@@ -327,10 +395,12 @@ function openHash(){
 }
 
 // ruta y navegación
-ST.lv=1;ST.done=new Set();
+// done: escenarios vistos hasta el final. hits: predicciones acertadas alguna vez
+ST.lv=1;ST.done=new Set();ST.hits=new Set();
 ST.lv=+store.get('level')||1;if(!LV_NAME[ST.lv])ST.lv=1;
 try{ST.done=new Set(JSON.parse(store.get('done')||'[]'));}catch(e){ST.done=new Set();}
-function save(){store.set('level',ST.lv);store.set('done',JSON.stringify([...ST.done]));}
+try{ST.hits=new Set(JSON.parse(store.get('hits')||'[]'));}catch(e){ST.hits=new Set();}
+function save(){store.set('level',ST.lv);store.set('done',JSON.stringify([...ST.done]));store.set('hits',JSON.stringify([...ST.hits]));}
 /** Progreso borrado por el último reinicio; null si no hay nada para deshacer. */
 let undo=null;
 const visible=()=>ROUTE.filter(id=>LEVEL[id]<=ST.lv);
@@ -362,33 +432,36 @@ function renderScNav(){
   $('#scPrev').disabled=!p;$('#scNext').disabled=!n;
   $('#scPrev').title=p?SC.find(s=>s.id===p).title:'';$('#scNext').title=n?SC.find(s=>s.id===n).title:'';
 }
-const firstPending=()=>{const v=visible();return v.find(id=>!ST.done.has(id))||v[0];};
+/** Por dónde seguir: lo que no viste, después lo que no practicaste. */
+const firstPending=()=>{const v=visible();return v.find(id=>!ST.done.has(id))||v.find(id=>!isPracticed(id,ST.hits))||v[0];};
 function markCurrent(){
   const id=ST.sc?ST.sc.id:null;
   document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.id===id?'true':'false'));
   // la lista tiene scroll propio en escritorio: que el escenario actual siempre se vea
   const b=$('#nav [aria-current="true"]');if(!b)return;
   const panel=$('#routePanel'),p=panel.getBoundingClientRect(),q=b.getBoundingClientRect();
-  if(q.top<p.top||q.bottom>p.bottom)panel.scrollTop+=q.top-p.top-p.height/2;
+  const end=Math.min(p.bottom,innerHeight);
+  if(q.top<p.top)panel.scrollTop+=q.top-p.top-40;else if(q.bottom>end)panel.scrollTop+=q.bottom-end+40;
 }
 function renderNav(){
   let h='',n=0;
   for(let lv=1;lv<=ST.lv;lv++){
-    const ids=ROUTE.filter(id=>LEVEL[id]===lv),d=ids.filter(id=>ST.done.has(id)).length;
-    h+=`<h2>${LV_NAME[lv]} <span>${d}/${ids.length}</span></h2>`;
-    ids.forEach(id=>{n++;const s=SC.find(x=>x.id===id),ok=ST.done.has(id);
-      h+=`<button type="button" data-id="${id}"><span class="num${ok?' done':''}" aria-hidden="true">${ok?'✓':n}</span><span>${esc(s.title)}</span>${ok?'<span class="sr-only">, completado</span>':''}</button>`;});
+    const ids=ROUTE.filter(id=>LEVEL[id]===lv);
+    h+=`<h2>${LV_NAME[lv]}</h2>`;
+    ids.forEach(id=>{n++;const s=SC.find(x=>x.id===id),st=isPracticed(id,ST.hits)?'practicado':ST.done.has(id)?'visto':'';
+      h+=`<button type="button" data-id="${id}"><span class="num ${st}" aria-hidden="true">${st?'✓':n}</span><span>${esc(s.title)}</span>${st?`<span class="sr-only">, ${st}</span>`:''}</button>`;});
   }
   h+=`<h2>Resumen</h2><button type="button" data-id="compare"><span class="num sum" aria-hidden="true">Σ</span>Comparativa general</button>`;
   $('#nav').innerHTML=h;markCurrent();
 }
 function renderProgress(){
-  const v=visible(),d=v.filter(id=>ST.done.has(id)).length;
-  $('#progTxt').innerHTML=`Ruta ${RUTA[ST.lv]}: <b>${d} de ${v.length}</b> completados`;
-  $('#menuTxt').textContent=`Ruta ${RUTA[ST.lv]}: ${d} de ${v.length}`;
-  $('#progBar').style.width=(v.length?d/v.length*100:0)+'%';
+  const v=visible(),pr=v.filter(id=>isPracticed(id,ST.hits)).length;
+  const d=v.filter(id=>ST.done.has(id)||isPracticed(id,ST.hits)).length,pct=x=>x/v.length*100+'%';
+  $('#progTxt').innerHTML=`<span><i class="visto"></i>Vistos <b>${d}/${v.length}</b></span><span><i class="practicado"></i>Practicados <b>${pr}/${v.length}</b></span>`;
+  $('#menuTxt').textContent=`Ruta ${RUTA[ST.lv]}: ${d} de ${v.length} vistos`;
+  $('#progSeen').style.width=pct(d);$('#progBar').style.width=pct(pr);
   document.querySelectorAll('.lv button').forEach(b=>{const on=+b.dataset.lv===ST.lv;b.setAttribute('aria-checked',on?'true':'false');b.tabIndex=on?0:-1;});
-  const r=$('#progReset');r.hidden=!undo&&!ST.done.size;r.textContent=undo?'Deshacer reinicio':'Reiniciar progreso';
+  const r=$('#progReset');r.hidden=!undo&&!ST.done.size&&!ST.hits.size;r.textContent=undo?'Deshacer reinicio':'Reiniciar progreso';
 }
 function setLevel(lv){
   ST.lv=lv;save();renderNav();renderProgress();
@@ -406,9 +479,9 @@ document.querySelector('.lv').addEventListener('keydown',e=>{
 });
 $('#progReset').onclick=()=>{
   if(undo){
-    const u=undo;undo=null;ST.done=u.done;setLevel(u.lv);load(u.id);announce('Progreso restaurado');
+    const u=undo;undo=null;ST.done=u.done;ST.hits=u.hits;setLevel(u.lv);load(u.id);announce('Progreso restaurado');
   }else{
-    undo={done:ST.done,lv:ST.lv,id:ST.sc.id};ST.done=new Set();save();renderNav();renderProgress();load(visible()[0]);
+    undo={done:ST.done,hits:ST.hits,lv:ST.lv,id:ST.sc.id};ST.done=new Set();ST.hits=new Set();save();renderNav();renderProgress();load(visible()[0]);
     announce('Progreso reiniciado. Podés deshacerlo con el mismo botón.');
   }
 };
@@ -423,6 +496,7 @@ $('#nav').addEventListener('click',e=>{
   toTop();
 });
 $('#next').addEventListener('click',e=>{const b=e.target.closest('button');if(b){load(b.dataset.load);focusTitle();toTop();}});
+$('#ask').addEventListener('click',e=>{const b=e.target.closest('[data-pick]');if(b)pick(+b.dataset.pick);});
 let copyTimer;
 $('#copyBtn').onclick=async()=>{
   let msg='Enlace copiado';
@@ -431,7 +505,7 @@ $('#copyBtn').onclick=async()=>{
   clearTimeout(copyTimer);copyTimer=setTimeout(()=>{$('#copyBtn').textContent='Copiar enlace';},2500);
 };
 renderNav();renderProgress();
-$('#bNext').onclick=()=>{stop();if(ST.i<ST.sc.steps.length-1)go(ST.i+1);else advance();};
+$('#bNext').onclick=next;
 $('#scPrev').onclick=()=>{const p=prevInRoute(ST.sc.id);if(p)load(p);};
 $('#scNext').onclick=()=>{const n=nextInRoute(ST.sc.id);if(n)load(n);};
 $('#bPrev').onclick=()=>{stop();go(ST.i-1);};
@@ -446,12 +520,13 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowRight'){
     // con la tecla apretada se llega al final, pero no se salta de escenario
     if(e.repeat&&ST.i===ST.sc.steps.length-1){e.preventDefault();return;}
-    stop();if(ST.i<ST.sc.steps.length-1)go(ST.i+1);else advance();e.preventDefault();}
+    next();e.preventDefault();}
   else if(e.key==='ArrowLeft'){stop();go(ST.i-1);e.preventDefault();}
   else if(e.key===' '&&!e.target.closest('button')){play();e.preventDefault();}
 });
 wrap.addEventListener('scroll',pinLaneTags,{passive:true});
-window.addEventListener('resize',()=>{if(ST.sc.compare)return;fitGraph();focusIfScrolls(wrap);focusIfScrolls($('#term'));follow(false);});
+window.addEventListener('scroll',()=>{if(!ST.sc.compare)renderNext();},{passive:true});
+window.addEventListener('resize',()=>{if(ST.sc.compare)return;fitGraph();focusIfScrolls(wrap);focusIfScrolls($('#term'));follow(false);renderNext();});
 // tema
 (function(){
   const t=store.get('theme');

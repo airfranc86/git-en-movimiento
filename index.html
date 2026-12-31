@@ -38,7 +38,7 @@
       <button type="button" role="radio" data-lv="2">Intermedio</button>
       <button type="button" role="radio" data-lv="3">Avanzado</button>
     </div>
-    <div class="prog"><div class="prog-txt" id="progTxt"></div><div class="bar"><span id="progBar"></span></div></div>
+    <div class="prog"><div class="prog-txt" id="progTxt"></div><div class="bar"><span id="progSeen"></span><span id="progBar"></span></div></div>
     <nav id="nav" aria-label="Escenarios"></nav>
     <button type="button" class="link" id="progReset">Reiniciar progreso</button>
   </aside>
@@ -75,8 +75,10 @@
           <div class="explain" id="explain" aria-live="polite" aria-atomic="true">
             <div class="stepn" id="stepN"></div>
             <p class="stepcmd" id="stepCmd"></p>
+            <div id="verdict"></div>
             <div id="stepD"></div>
             <div id="alert"></div>
+            <div id="ask"></div>
             <div id="next"></div>
           </div>
         </div>
@@ -109,6 +111,7 @@
 <script src="js/engine.js"></script>
 <script src="js/describe.js"></script>
 <script src="js/scenarios.js"></script>
+<script src="js/questions.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
